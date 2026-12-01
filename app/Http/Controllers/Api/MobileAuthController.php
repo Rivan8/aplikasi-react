@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\MemberApiService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -52,6 +53,7 @@ class MobileAuthController extends Controller
         $publicRole = in_array($role, ['superadmin', 'admin', 'user'], true)
             ? ($role === 'superadmin' || $role === 'admin' ? 'admin' : 'jemaat')
             : ($role ?: 'jemaat');
+        $member = $user->member_id ? app(MemberApiService::class)->findById((string) $user->member_id) : null;
 
         return response()->json([
             'data' => [
@@ -61,6 +63,8 @@ class MobileAuthController extends Controller
                     'email' => $user->email,
                     'phone' => $user->phone,
                     'member_id' => $user->member_id,
+                    'idjemaat' => $member['idjemaat'] ?? $user->member_id,
+                    'noaj' => isset($member['noaj']) ? (string) $member['noaj'] : null,
                     'role' => $publicRole,
                     'avatar' => null,
                 ],
@@ -145,6 +149,7 @@ class MobileAuthController extends Controller
         $publicRole = in_array($role, ['superadmin', 'admin', 'user'], true)
             ? ($role === 'superadmin' || $role === 'admin' ? 'admin' : 'jemaat')
             : ($role ?: 'jemaat');
+        $member = $user->member_id ? app(MemberApiService::class)->findById((string) $user->member_id) : null;
 
         return response()->json([
             'data' => [
@@ -153,6 +158,8 @@ class MobileAuthController extends Controller
                 'email' => $user->email,
                 'phone' => $user->phone,
                 'member_id' => $user->member_id,
+                'idjemaat' => $member['idjemaat'] ?? $user->member_id,
+                'noaj' => isset($member['noaj']) ? (string) $member['noaj'] : null,
                 'role' => $publicRole,
                 'avatar' => null,
             ],
