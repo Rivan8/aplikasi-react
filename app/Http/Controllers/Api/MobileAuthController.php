@@ -66,7 +66,7 @@ class MobileAuthController extends Controller
                     'idjemaat' => $member['idjemaat'] ?? $user->member_id,
                     'noaj' => isset($member['noaj']) ? (string) $member['noaj'] : null,
                     'role' => $publicRole,
-                    'avatar' => null,
+                    'avatar' => $member['foto_url'] ?? null,
                 ],
                 'token' => $plainToken,
                 'token_type' => 'Bearer',
@@ -161,7 +161,7 @@ class MobileAuthController extends Controller
                 'idjemaat' => $member['idjemaat'] ?? $user->member_id,
                 'noaj' => isset($member['noaj']) ? (string) $member['noaj'] : null,
                 'role' => $publicRole,
-                'avatar' => null,
+                'avatar' => $member['foto_url'] ?? null,
             ],
         ]);
     }
