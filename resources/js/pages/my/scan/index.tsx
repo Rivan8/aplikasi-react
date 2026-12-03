@@ -57,6 +57,7 @@ export default function MyScan({ event, qr_value }: { event?: any, qr_value?: st
         autoSubmitDoneRef.current = true;
         setProcessing(true);
         router.post(qr_value, { scan_type: scanTypeRef.current }, {
+            showProgress: false,
             onFinish: () => setProcessing(false)
         });
     }, [qr_value]);
@@ -130,6 +131,7 @@ export default function MyScan({ event, qr_value }: { event?: any, qr_value?: st
 
         setProcessing(true);
         router.post(`/attendance/${eventId}/scan-event`, { scan_type: scanTypeRef.current }, {
+            showProgress: false,
             onFinish: () => setProcessing(false)
         });
     }, [parseEventIdFromQr]);

@@ -396,6 +396,7 @@ export default function ScanQR({
             scan_type: overrideType ?? scanType,
             scan,
         }, {
+            showProgress: false,
             preserveState: true,
             preserveScroll: true,
             onFinish: () => {
