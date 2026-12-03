@@ -6,16 +6,15 @@ import {
     CalendarDays,
     ChevronDown,
     ChevronUp,
-    Clock,
     Copy,
     ImageIcon,
     ListChecks,
     MapPin,
     Minus,
-    MoreHorizontal,
     Pencil,
     Plus,
     QrCode,
+    SlidersHorizontal,
     ScrollText,
     Search,
     Timer,
@@ -39,11 +38,6 @@ import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import {
-    Collapsible,
-    CollapsibleContent,
-} from '@/components/ui/collapsible';
 import {
     Dialog,
     DialogClose,
@@ -69,7 +63,6 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 
 interface ExternalMember {
@@ -289,7 +282,7 @@ return 'ongoing';
 const eventTimingStyles: Record<EventTiming, { label: string; className: string }> = {
     upcoming: {
         label: 'Akan datang',
-        className: 'border-emerald-200/70 bg-emerald-500/90 text-white',
+        className: 'border-orange-800 bg-orange-800 text-white',
     },
     ongoing: {
         label: 'Sedang berlangsung',
@@ -467,11 +460,9 @@ export default function Events({
     const [viewingEvent, setViewingEvent] = useState<Event | null>(null);
     const [qrEvent, setQrEvent] = useState<Event | null>(null);
     const [imagePreview, setImagePreview] = useState<string | null>(null);
-    const [openCategories, setOpenCategories] = useState<string[]>(() =>
-        categories
-            .filter((category) => !events.some((event) => event.category === category.name))
-            .map((category) => category.name),
-    );
+    const [filtersExpanded, setFiltersExpanded] = useState(false);
+    const [eventView, setEventView] = useState<'Card' | 'Grid' | 'List'>('Card');
+    const [groupByCategory, setGroupByCategory] = useState(false);
     const [activeTab, setActiveTab] = useState<'basic' | 'participants' | 'rundown' | 'volunteers'>('basic');
     const [isCopyRundownModalOpen, setIsCopyRundownModalOpen] = useState(false);
     const [copyRundownSearch, setCopyRundownSearch] = useState('');
@@ -480,7 +471,7 @@ export default function Events({
     const [eventCategory, setEventCategory] = useState('all');
     const [eventGroup, setEventGroup] = useState('all');
     const [eventStatus, setEventStatus] = useState<'all' | 'upcoming' | 'past'>('all');
-    const [eventSort, setEventSort] = useState<'date-asc' | 'date-desc' | 'title'>('date-desc');
+    const [eventSort, setEventSort] = useState<'date-asc' | 'date-desc' | 'title'>('date-asc');
     const [currentTime, setCurrentTime] = useState(() => new Date());
     const [messageEventId, setMessageEventId] = useState<number | null>(null);
     const messageEvent = messageEventId ? events.find((event) => event.id === messageEventId) ?? null : null;
@@ -1226,19 +1217,12 @@ return;
                         (value) => value?.toLowerCase().includes(normalizedSearch),
                     );
                 const matchesCategory =
-                    eventCategory === 'all' || event.category === eventCategory;
+                    eventCategory === 'all' || (event.category?.trim() || 'Tanpa kategori') === eventCategory;
                 const eventCategoryRecord = categories.find((category) => category.name === event.category);
                 const matchesGroup =
-                    eventGroup === 'all' || eventCategoryRecord?.group_name === eventGroup;
-                const eventDate = event.date ? new Date(`${event.date}T00:00:00`) : null;
-                const matchesStatus =
-                    eventStatus === 'all' ||
-                    (eventStatus === 'upcoming' &&
-                        eventDate !== null &&
-                        eventDate >= today) ||
-                    (eventStatus === 'past' &&
-                        eventDate !== null &&
-                        eventDate < today);
+                    eventGroup === 'all' || (eventCategoryRecord?.group_name || 'Umum') === eventGroup;
+                const timing = getEventTiming(event, currentTime);
+                const matchesStatus = eventStatus === 'all' || timing === eventStatus;
 
                 return matchesSearch && matchesCategory && matchesGroup && matchesStatus;
             })
@@ -1275,30 +1259,36 @@ return;
 
                 return secondDate - firstDate || secondEvent.id - firstEvent.id;
             });
-    }, [categories, eventCategory, eventGroup, eventSearch, eventSort, eventStatus, events]);
+    }, [categories, currentTime, eventCategory, eventGroup, eventSearch, eventSort, eventStatus, events]);
 
-    const groupedEvents = useMemo(() => {
-        const groups = new Map<string, Event[]>();
-
-        filteredEvents.forEach((event) => {
-            const category = event.category || 'Tanpa kategori';
-            const categoryEvents = groups.get(category) ?? [];
-            categoryEvents.push(event);
-            groups.set(category, categoryEvents);
-        });
-
-        categories
-            .filter((category) => eventGroup === 'all' || category.group_name === eventGroup)
-            .forEach((category) => {
-            if (!groups.has(category.name)) {
-                groups.set(category.name, []);
-            }
-            });
-
-        return Array.from(groups.entries()).sort(([firstCategory], [secondCategory]) =>
-            firstCategory.localeCompare(secondCategory, 'id'),
+    const eventSections = useMemo(() => {
+        const periods = { current: new Map<string, Event[]>(), past: new Map<string, Event[]>() };
+        for (const event of filteredEvents) {
+            const period = getEventTiming(event, currentTime) === 'past' ? periods.past : periods.current;
+            const category = groupByCategory ? event.category?.trim() || 'Tanpa kategori' : 'Semua event';
+            if (!period.has(category)) period.set(category, []);
+            period.get(category)!.push(event);
+        }
+        return Object.entries(periods).flatMap(([period, groups]) =>
+            Array.from(groups.entries()).sort(([a], [b]) => a.localeCompare(b, 'id'))
+                .map(([category, entries], index) => ({
+                    period, category, entries, startsPast: period === 'past' && index === 0,
+                })),
         );
-    }, [categories, eventGroup, filteredEvents]);
+    }, [currentTime, filteredEvents, groupByCategory]);
+
+    const categoryOptions = useMemo(() => {
+        const names = new Set(categories.filter((category) =>
+            eventGroup === 'all' || (category.group_name || 'Umum') === eventGroup,
+        ).map((category) => category.name));
+        for (const event of events) {
+            const record = categories.find((category) => category.name === event.category);
+            if (eventGroup === 'all' || (record?.group_name || 'Umum') === eventGroup) {
+                names.add(event.category?.trim() || 'Tanpa kategori');
+            }
+        }
+        return Array.from(names).sort((a, b) => a.localeCompare(b, 'id'));
+    }, [categories, eventGroup, events]);
 
     const eventGroups = useMemo(() => {
         return Array.from(new Set([
@@ -1314,14 +1304,14 @@ return;
         eventGroup !== 'all' ||
         eventCategory !== 'all' ||
         eventStatus !== 'all' ||
-        eventSort !== 'date-desc';
+        eventSort !== 'date-asc';
 
     const resetEventFilters = () => {
         setEventSearch('');
         setEventCategory('all');
         setEventGroup('all');
         setEventStatus('all');
-        setEventSort('date-desc');
+        setEventSort('date-asc');
     };
 
     const openAddEventForCategory = (categoryName?: string) => {
@@ -1337,57 +1327,84 @@ return;
         setIsAddModalOpen(true);
     };
 
-    const upcomingEventCount = useMemo(() => {
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-
-        return events.filter((event) => {
-            if (!event.date) {
-return false;
-}
-
-            return new Date(`${event.date}T00:00:00`) >= today;
-        }).length;
-    }, [events]);
-
-    const pastEventCount = events.length - upcomingEventCount;
+    const upcomingEventCount = events.filter((event) => getEventTiming(event, currentTime) === 'upcoming').length;
+    const pastEventCount = events.filter((event) => getEventTiming(event, currentTime) === 'past').length;
 
     return (
         <>
-            <Head title="Events" />
+            <Head title="Manajemen Event" />
 
-            <div className="flex flex-col gap-8 p-6 lg:p-10">
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex min-w-0 flex-col gap-4 px-3 py-4 sm:gap-8 sm:p-6 lg:p-10">
+                <div className="flex items-center justify-between gap-3">
                     <div>
-                        <h2 className="text-3xl font-extrabold tracking-tight text-foreground/90">
-                            Management Event
+                        <h2 className="text-xl font-extrabold sm:text-3xl tracking-tight text-foreground/90">
+                            Manajemen Event
                         </h2>
-                        <p className="text-muted-foreground mt-1 text-sm">
-                            Kelola jadwal pelayanan dan absensi jemaat Anda.
+                        <p className="mt-1 hidden text-sm text-muted-foreground sm:block">
+                            Jadwal pelayanan, penugasan volunteer, dan absensi
+                            event.
                         </p>
                     </div>
                     {can_manage_events && (
                         <Button
-                            onClick={() => openAddEventForCategory()}
-                            className="h-11 gap-2 px-6 shadow-lg shadow-primary/20 hover:shadow-primary/40 transition-all duration-300 active:scale-95"
+                            onClick={() =>
+                                openAddEventForCategory(
+                                    categories.find(
+                                        (category) =>
+                                            category.name === eventCategory,
+                                    )?.name,
+                                )
+                            }
+                            className="h-11 shrink-0 gap-1.5 px-3 sm:gap-2 sm:px-6 shadow-lg shadow-primary/20 transition-all duration-300 hover:shadow-primary/40 active:scale-95"
                         >
                             <Plus className="h-5 w-5" />
-                            Tambah Event Baru
+                            <span className="sm:hidden">Tambah</span><span className="hidden sm:inline">Tambah Event Baru</span>
                         </Button>
                     )}
                 </div>
 
+                <div role="group" aria-label="Filter status event" className="grid grid-cols-3 gap-2 sm:gap-3">
+                    {([
+                        { value: 'all', label: 'Semua', count: events.length, icon: CalendarDays },
+                        { value: 'upcoming', label: 'Mendatang', count: upcomingEventCount, icon: CalendarIcon },
+                        { value: 'past', label: 'Berlalu', count: pastEventCount, icon: CheckCircle2 },
+                    ] as const).map(({ value, label, count, icon: Icon }) => {
+                        const selected = eventStatus === value;
+
+                        return (
+                            <button
+                                key={value}
+                                type="button"
+                                aria-pressed={selected}
+                                onClick={() => setEventStatus(value)}
+                                className={cn(
+                                    "relative flex min-w-0 flex-col items-start gap-1 rounded-xl border px-3 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:px-5",
+                                    selected
+                                        ? "border-orange-800 bg-orange-800 text-white shadow-sm dark:border-orange-300 dark:bg-orange-300 dark:text-orange-950"
+                                        : "border-border bg-card text-card-foreground hover:border-primary hover:bg-muted/50",
+                                )}
+                            >
+                                <span className="text-xs font-semibold sm:text-sm">{label}</span>
+                                <span className="text-2xl leading-none font-bold tabular-nums">{count}</span>
+                                <Icon aria-hidden="true" className="absolute right-3 bottom-3 size-4 opacity-75 sm:right-5 sm:size-5" />
+                            </button>
+                        );
+                    })}
+                </div>
+
                 <section className="space-y-4" aria-label="Filter daftar event">
-                    <div className="rounded-2xl border border-border/60 bg-card/80 p-4 shadow-sm backdrop-blur-sm lg:p-5">
-                        <div className="flex flex-col gap-4 xl:flex-row xl:items-center">
+                    <div className="rounded-2xl border border-border/60 bg-card/80 p-3 sm:p-4 shadow-sm backdrop-blur-sm lg:p-5">
+                        <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:grid-cols-1 sm:gap-4">
                             <div className="relative min-w-0 flex-1">
-                                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                                <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                                 <Input
                                     value={eventSearch}
-                                    onChange={(e) => setEventSearch(e.target.value)}
+                                    onChange={(e) =>
+                                        setEventSearch(e.target.value)
+                                    }
                                     placeholder="Cari nama, kategori, atau lokasi event..."
                                     aria-label="Cari event"
-                                    className="h-11 rounded-xl border-border/60 bg-background pl-10 pr-10"
+                                    className="h-11 rounded-xl border-border/60 bg-background pr-10 pl-10"
                                 />
                                 {eventSearch && (
                                     <Button
@@ -1395,405 +1412,401 @@ return false;
                                         variant="ghost"
                                         size="icon"
                                         aria-label="Hapus pencarian"
-                                        className="absolute right-1 top-1/2 h-9 w-9 -translate-y-1/2 rounded-lg text-muted-foreground hover:text-foreground"
+                                        className="absolute top-1/2 right-1 h-9 w-9 -translate-y-1/2 rounded-lg text-muted-foreground hover:text-foreground"
                                         onClick={() => setEventSearch('')}
                                     >
                                         <X className="h-4 w-4" />
                                     </Button>
                                 )}
                             </div>
-                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 xl:w-[560px]">
-                                <Select value={eventGroup} onValueChange={(value) => {
- setEventGroup(value); setEventCategory('all');
-}}>
-                                    <SelectTrigger className="h-11 w-full rounded-xl bg-background">
-                                        <SelectValue placeholder="Semua group" />
+                            <Button type="button" variant="outline" className="h-11 gap-1.5 sm:hidden"
+                                aria-controls="event-filters" aria-expanded={filtersExpanded}
+                                onClick={() => setFiltersExpanded(!filtersExpanded)}>
+                                <SlidersHorizontal className="size-4" />
+                                Filter
+                                {(eventCategory !== 'all' || eventGroup !== 'all' || eventSort !== 'date-asc') && (
+                                    <span className="size-2 rounded-full bg-primary"><span className="sr-only">Filter aktif</span></span>
+                                )}
+                            </Button>
+                            <div id="event-filters" className={cn("col-span-full grid-cols-1 gap-2 sm:grid sm:grid-cols-3 sm:gap-3", filtersExpanded ? "grid" : "hidden")}>
+                                <Select
+                                    value={eventGroup}
+                                    onValueChange={(value) => {
+                                        setEventGroup(value);
+                                        setEventCategory('all');
+                                    }}
+                                >
+                                    <SelectTrigger
+                                        aria-label="Grup event"
+                                        className="h-11 w-full rounded-xl bg-background"
+                                    >
+                                        <SelectValue placeholder="Semua grup" />
                                     </SelectTrigger>
                                     <SelectContent>
-                                        <SelectItem value="all">Semua group</SelectItem>
-                                        {eventGroups.map((group) => <SelectItem key={group} value={group}>{group}</SelectItem>)}
-                                    </SelectContent>
-                                </Select>
-                                <Select value={eventCategory} onValueChange={setEventCategory}>
-                                    <SelectTrigger className="h-11 w-full rounded-xl bg-background">
-                                        <SelectValue placeholder="Semua kategori" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="all">Semua kategori</SelectItem>
-                                        {categories.filter((category) => eventGroup === 'all' || category.group_name === eventGroup).map((category) => (
-                                            <SelectItem key={category.id} value={category.name}>{category.name}</SelectItem>
+                                        <SelectItem value="all">
+                                            Semua grup
+                                        </SelectItem>
+                                        {eventGroups.map((group) => (
+                                            <SelectItem
+                                                key={group}
+                                                value={group}
+                                            >
+                                                {group}
+                                            </SelectItem>
                                         ))}
                                     </SelectContent>
                                 </Select>
-                                <Select value={eventStatus} onValueChange={(value) => setEventStatus(value as typeof eventStatus)}>
-                                    <SelectTrigger className="h-11 w-full rounded-xl bg-background">
-                                        <SelectValue placeholder="Semua status" />
+                                <Select
+                                    value={eventCategory}
+                                    onValueChange={setEventCategory}
+                                >
+                                    <SelectTrigger
+                                        aria-label="Kategori event"
+                                        className="h-11 w-full rounded-xl bg-background"
+                                    >
+                                        <SelectValue placeholder="Semua kategori" />
                                     </SelectTrigger>
                                     <SelectContent>
-                                        <SelectItem value="all">Semua status</SelectItem>
-                                        <SelectItem value="upcoming">Akan datang</SelectItem>
-                                        <SelectItem value="past">Sudah berlalu</SelectItem>
+                                        <SelectItem value="all">
+                                            Semua kategori
+                                        </SelectItem>
+                                        {categoryOptions.map((name) => (
+                                            <SelectItem key={name} value={name}>
+                                                {name}
+                                            </SelectItem>
+                                        ))}
                                     </SelectContent>
                                 </Select>
-                                <Select value={eventSort} onValueChange={(value) => setEventSort(value as typeof eventSort)}>
-                                    <SelectTrigger className="h-11 w-full rounded-xl bg-background">
+                                <Select
+                                    value={eventSort}
+                                    onValueChange={(value) =>
+                                        setEventSort(value as typeof eventSort)
+                                    }
+                                >
+                                    <SelectTrigger
+                                        aria-label="Urutan event"
+                                        className="h-11 w-full rounded-xl bg-background"
+                                    >
                                         <SelectValue placeholder="Urutkan" />
                                     </SelectTrigger>
                                     <SelectContent>
-                                        <SelectItem value="date-desc">Tanggal terbaru</SelectItem>
-                                        <SelectItem value="date-asc">Tanggal terdekat</SelectItem>
-                                        <SelectItem value="title">Nama A-Z</SelectItem>
+                                        <SelectItem value="date-desc">
+                                            Tanggal terbaru
+                                        </SelectItem>
+                                        <SelectItem value="date-asc">
+                                            Tanggal terdekat
+                                        </SelectItem>
+                                        <SelectItem value="title">
+                                            Nama A-Z
+                                        </SelectItem>
                                     </SelectContent>
                                 </Select>
                             </div>
                         </div>
-                        <div className="mt-4 flex flex-col gap-3 border-t border-border/50 pt-4 text-xs sm:flex-row sm:items-center sm:justify-between">
-                            <p className="text-muted-foreground">
-                                Menampilkan <span className="font-bold text-foreground">{filteredEvents.length}</span> dari <span className="font-bold text-foreground">{events.length}</span> event
+                        <div className="mt-2 flex items-center justify-between gap-2 text-xs sm:mt-4 sm:border-t sm:border-border/50 sm:pt-4">
+                            <p
+                                aria-live="polite"
+                                className="text-muted-foreground"
+                            >
+                                Menampilkan{' '}
+                                <span className="font-bold text-foreground">
+                                    {filteredEvents.length}
+                                </span>{' '}
+                                dari{' '}
+                                <span className="font-bold text-foreground">
+                                    {events.length}
+                                </span>{' '}
+                                event
                             </p>
-                            <div className="flex flex-wrap items-center gap-2">
+                            {hasActiveEventFilters && (
                                 <Button
                                     type="button"
-                                    variant={eventStatus === 'upcoming' ? 'secondary' : 'ghost'}
+                                    variant="ghost"
                                     size="sm"
-                                    onClick={() => setEventStatus('upcoming')}
-                                    className="h-8 gap-1.5 px-2.5 text-xs"
+                                    onClick={resetEventFilters}
+                                    className="col-span-full h-11 w-fit gap-2 px-2 sm:h-8 text-xs text-primary hover:text-primary"
                                 >
-                                    <CalendarDays className="h-3.5 w-3.5" />
-                                    Mendatang ({upcomingEventCount})
+                                    <RotateCcw className="h-3.5 w-3.5" />
+                                    Reset filter
                                 </Button>
-                                <Button
-                                    type="button"
-                                    variant={eventStatus === 'past' ? 'secondary' : 'ghost'}
-                                    size="sm"
-                                    onClick={() => setEventStatus('past')}
-                                    className="h-8 gap-1.5 px-2.5 text-xs"
-                                >
-                                    Berlalu ({pastEventCount})
-                                </Button>
-                                {hasActiveEventFilters && (
-                                    <Button type="button" variant="ghost" size="sm" onClick={resetEventFilters} className="h-8 w-fit gap-2 px-2 text-xs text-primary hover:text-primary">
-                                        <RotateCcw className="h-3.5 w-3.5" />
-                                        Reset filter
-                                    </Button>
-                                )}
-                            </div>
+                            )}
                         </div>
                     </div>
                 </section>
 
-                {groupedEvents.length > 0 && (
-                <div className="space-y-8">
-                    {groupedEvents.map(([category, categoryEvents]) => {
-                        const isCategoryOpen = openCategories.includes(category);
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <h2 className="text-xl font-semibold tracking-tight">
+                        Daftar event
+                    </h2>
+                    <label className="flex cursor-pointer items-center gap-2 text-sm">
+                        <input type="checkbox" checked={groupByCategory}
+                            onChange={(e) => setGroupByCategory(e.target.checked)} />
+                        Per kategori
+                    </label>
+                    <div role="group" aria-label="Tampilan event" className="grid w-full grid-cols-3 rounded-lg border bg-muted/40 p-1 sm:w-auto">
+                        {(['Card', 'Grid', 'List'] as const).map((view) => (
+                            <Button key={view} size="sm" className="min-h-11 sm:min-h-0"
+                                variant={view === eventView ? 'secondary' : 'ghost'}
+                                aria-pressed={view === eventView} onClick={() => setEventView(view)}>
+                                {view}
+                            </Button>
+                        ))}
+                    </div>
+                </div>
 
-                        return (
-                        <Collapsible
-                            key={`event-category-${category}`}
-                            open={isCategoryOpen}
-                            className="-mx-1 space-y-3 rounded-2xl border border-border/60 bg-card/70 p-3 shadow-md shadow-black/5 transition-shadow hover:shadow-lg hover:shadow-primary/10 sm:p-4"
+                {filteredEvents.length > 0 &&
+                    eventSections.map(({ period, category, entries, startsPast }) => (
+                        <section
+                            key={period + category}
+                            aria-label={category}
+                            className="min-w-0 space-y-2"
                         >
-                            <div
-                                className="flex cursor-pointer items-center justify-between gap-4 border-b border-border/60 pb-2"
-                                role="button"
-                                tabIndex={0}
-                                aria-expanded={isCategoryOpen}
-                                onClick={() => {
-                                    setOpenCategories((current) => current.includes(category)
-                                        ? current.filter((name) => name !== category)
-                                        : [...current, category]);
-                                }}
-                                onKeyDown={(event) => {
-                                    if (event.key === 'Enter' || event.key === ' ') {
-                                        event.preventDefault();
-                                        event.currentTarget.click();
-                                    }
-                                }}
-                            >
-                                <div className="flex min-w-0 items-center gap-3">
-                                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                                        <CalendarDays className="h-3.5 w-3.5" />
-                                    </span>
-                                    <span className="min-w-0">
-                                        <span className="block truncate text-base font-bold text-foreground sm:text-lg">{category}</span>
-                                        <span className="block text-xs font-medium text-muted-foreground">
-                                            {categoryEvents.length === 0 ? 'Belum ada event' : `${categoryEvents.length} event tersedia`}
-                                        </span>
-                                    </span>
-                                    <ChevronDown className={`h-4 w-4 shrink-0 text-primary transition-transform ${isCategoryOpen ? '' : '-rotate-90'}`} />
-                                </div>
-                                <Badge variant="outline" className="shrink-0 rounded-lg border-primary/20 bg-primary/5 px-3 py-1 font-bold text-primary">
-                                    {categoryEvents.length}
-                                </Badge>
-                            </div>
-                            <CollapsibleContent className="border-t border-border/40 pt-3">
-                                {categoryEvents.length === 0 ? (
-                                    <div className="flex min-h-24 items-center justify-center rounded-xl border border-dashed border-border/70 bg-muted/20 px-6 py-6 text-center">
-                                        <div>
-                                            <p className="text-sm font-semibold text-foreground/70">Belum ada event di kategori ini</p>
-                                            <p className="mt-1 text-xs text-muted-foreground">Event baru dengan kategori ini akan tampil di sini.</p>
-                                            {can_manage_events && (
-                                                <Tooltip>
-                                                    <TooltipTrigger asChild>
-                                                        <Button
-                                                            type="button"
-                                                            size="icon"
-                                                            aria-label={`Tambah event untuk kategori ${category}`}
-                                                            title={`Tambah event untuk kategori ${category}`}
-                                                            className="mx-auto mt-4 h-9 w-9 rounded-lg shadow-sm"
-                                                            onClick={(event) => {
-                                                                event.stopPropagation();
-                                                                openAddEventForCategory(category);
-                                                            }}
-                                                        >
-                                                            <Plus className="h-4 w-4" />
-                                                        </Button>
-                                                    </TooltipTrigger>
-                                                    <TooltipContent>
-                                                        <p>Tambah event</p>
-                                                    </TooltipContent>
-                                                </Tooltip>
-                                            )}
-                                        </div>
-                                    </div>
-                                ) : (
-                                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-                    {categoryEvents.map((event) => {
-                        const eventTiming = getEventTiming(event, currentTime);
-                        const isEventOngoing = eventTiming === 'ongoing';
-                        const canScheduleEvent = can_manage_events || categories
-                            .find((category) => category.name === event.category)
-                            ?.roles.some((role) => authorizedDepartmentIds.has(role.department.id)) === true;
-
-                        return (
-                            <Card
-                                key={`event-card-${event.id}`}
-                                className="group relative flex min-h-[300px] flex-col overflow-hidden rounded-2xl border border-white/10 bg-slate-950 text-white shadow-lg transition-all duration-500 hover:-translate-y-1 hover:shadow-2xl hover:shadow-primary/20"
-                            >
-                            <div className="absolute inset-0 overflow-hidden">
-                                {getEventImageUrl(event.image_path) ? (
-                                    <img
-                                        src={getEventImageUrl(event.image_path) ?? undefined}
-                                        alt={event.title}
-                                        className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-110"
-                                    />
-                                ) : (
-                                    <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-primary/40 via-slate-900 to-slate-950 text-white/20">
-                                        <ImageIcon className="h-16 w-16" />
-                                    </div>
-                                )}
-                                <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/55 to-black/20" />
-
-                                <div className="absolute top-4 left-4">
-                                    <Badge className="border-white/20 bg-black/35 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-white shadow-xl backdrop-blur-xl">
-                                        {event.category}
+                            {startsPast && (
+                                <h2 className="flex items-center gap-3 py-2 text-sm font-semibold text-muted-foreground">
+                                    Event yang sudah lewat <span className="h-px flex-1 bg-border" />
+                                </h2>
+                            )}
+                            {groupByCategory && (
+                                <h3 className="flex items-center gap-2 px-1 pb-2 sm:border-b sm:bg-muted/40 sm:px-5 sm:py-3 font-semibold">
+                                    {category}
+                                    <Badge variant="outline">
+                                        {entries.length}
                                     </Badge>
-                                </div>
-
-                                {(() => {
-                                    const timing = getEventTiming(event, currentTime);
-                                    const timingStyle = eventTimingStyles[timing];
+                                </h3>
+                            )}
+                            <ul className={cn("grid gap-3", eventView === 'Grid' && "grid-cols-2 xl:grid-cols-4", eventView === 'Card' && "md:grid-cols-2 xl:grid-cols-3", eventView === 'List' && "gap-0 divide-y rounded-xl border bg-card")}>
+                                {entries.map((event) => {
+                                    const timing = getEventTiming(
+                                        event,
+                                        currentTime,
+                                    );
+                                    const status = eventTimingStyles[timing];
+                                    const image = getEventImageUrl(
+                                        event.image_path,
+                                    );
+                                    const canSchedule =
+                                        can_manage_events ||
+                                        categories
+                                            .find(
+                                                (item) =>
+                                                    item.name ===
+                                                    event.category,
+                                            )
+                                            ?.roles.some((role) =>
+                                                authorizedDepartmentIds.has(
+                                                    role.department.id,
+                                                ),
+                                            );
+                                    const isCard = eventView === 'Card';
+                                    const isPast = timing === 'past';
+                                    const scheduledDate = event.date ? new Date(event.date + 'T00:00:00') : null;
+                                    const actions = [
+                                        { label: 'Kode QR', icon: QrCode, open: () => setQrEvent(event) },
+                                        ...(event.can_view_rundown ? [{
+                                            label: 'Rundown',
+                                            icon: ScrollText,
+                                            open: () => router.get(`/events/${event.id}/rundown-report`),
+                                        }] : []),
+                                        ...(can_manage_events ? [{
+                                            label: 'Kirim Pesan',
+                                            icon: MessageSquare,
+                                            open: () => {
+                                                setMessageEventId(event.id);
+                                                setMessageTitle('');
+                                                setMessageBody('');
+                                                setMessageAttachment(null);
+                                            },
+                                        }] : []),
+                                    ];
 
                                     return (
-                                        <Badge className={`absolute top-4 right-4 border px-3 py-1 text-[10px] font-bold shadow-xl backdrop-blur-xl ${timingStyle.className}`}>
-                                            <span className={`mr-1.5 h-1.5 w-1.5 rounded-full bg-current ${timing === 'ongoing' ? 'animate-ping' : ''}`} />
-                                            {timingStyle.label}
-                                        </Badge>
-                                    );
-                                })()}
-
-                                <div className="pointer-events-auto absolute top-16 right-4 z-30 flex gap-2 opacity-100 transition-all duration-300 md:translate-y-[-10px] md:opacity-0 md:group-hover:translate-y-0 md:group-hover:opacity-100">
-                                    {canScheduleEvent && (
-                                        <Button
-                                            variant="secondary"
-                                            size="icon"
-                                            aria-label={`Edit ${event.title}`}
-                                            title={isDepartmentScheduler ? 'Atur penjadwalan departemen' : 'Edit event'}
-                                            className="h-9 w-9 rounded-full bg-background/80 shadow-2xl backdrop-blur-md border border-white/20 hover:bg-primary hover:text-white"
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                setActiveTab(isDepartmentScheduler ? 'volunteers' : 'basic');
-                                                setEditingEvent(event);
-                                            }}
+                                        <li
+                                            key={event.id}
+                                            className={cn(
+                                                "flex min-w-0 gap-3",
+                                                isCard ? "flex-col overflow-hidden rounded-2xl border border-border/75 bg-card shadow-sm transition-shadow hover:shadow-md" :
+                                                eventView === 'List' ? "flex-col p-3 md:flex-row md:items-center md:justify-between" : "flex-col rounded-xl border bg-card p-3 shadow-sm",
+                                            )}
                                         >
-                                            <Pencil className="h-4 w-4" />
-                                        </Button>
-                                    )}
-                                    {can_manage_events && (
-                                        <>
-                                            <Button
-                                                variant="destructive"
-                                                size="icon"
-                                                aria-label={`Hapus ${event.title}`}
-                                                title="Hapus event"
-                                                className="h-9 w-9 rounded-full bg-background/80 text-destructive shadow-2xl backdrop-blur-md border border-white/20 hover:bg-destructive hover:text-white"
-                                                onClick={(e) => {
-                                                    e.stopPropagation();
-
-                                                    if (!window.confirm(`Hapus event "${event.title}"? Data rundown, volunteer, dan absensi terkait juga akan dihapus.`)) {
-                                                        return;
-                                                    }
-
-                                                    router.delete(`/events/${event.id}`, {
-                                                        preserveScroll: true,
-                                                    });
-                                                }}
-                                            >
-                                                <Trash2 className="h-4 w-4" />
-                                            </Button>
-                                            <Button
-                                                variant="secondary"
-                                                size="icon"
-                                                aria-label={`Kirim pesan untuk ${event.title}`}
-                                                title="Kirim pesan ke volunteer"
-                                                className="h-9 w-9 rounded-full bg-background/80 text-primary shadow-2xl backdrop-blur-md border border-white/20 hover:bg-primary hover:text-white"
-                                                onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    setMessageEventId(event.id);
-                                                    setMessageTitle('');
-                                                    setMessageBody('');
-                                                    setMessageAttachment(null);
-                                                }}
-                                            >
-                                                <MessageSquare className="h-4 w-4" />
-                                            </Button>
-                                        </>
-                                    )}
-                                </div>
-                            </div>
-
-                            <CardHeader className="relative z-10 flex flex-1 flex-col justify-end space-y-3 p-5 pt-20">
-                                <div className="flex items-start justify-between gap-4">
-                                    <CardTitle className="line-clamp-2 text-xl font-bold tracking-tight text-white drop-shadow-md">
-                                        {event.title}
-                                    </CardTitle>
-                                    <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        className="h-9 w-9 shrink-0 rounded-full text-white hover:bg-white/15 hover:text-white"
-                                        onClick={() => setViewingEvent(event)}
-                                    >
-                                        <MoreHorizontal className="h-5 w-5" />
-                                    </Button>
-                                </div>
-
-                                <div className="grid grid-cols-2 gap-2">
-                                    <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-xs font-medium text-white/80 backdrop-blur-sm">
-                                        <CalendarDays className="h-4 w-4 shrink-0 text-white/80" />
-                                        {event.date
-                                            ? format(
-                                                  new Date(event.date),
-                                                  'dd MMM yyyy',
-                                                  { locale: id },
-                                              )
-                                            : '-'}
-                                    </div>
-                                    <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-xs font-medium text-white/80 backdrop-blur-sm">
-                                        <Clock className="h-4 w-4 shrink-0 text-white/80" />
-                                        {event.time}
-                                    </div>
-                                </div>
-
-                                {event.location && (
-                                    <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-xs font-medium text-white/80 backdrop-blur-sm">
-                                        <MapPin className="h-4 w-4 shrink-0 text-white/80" />
-                                        <span className="truncate">{event.location}</span>
-                                    </div>
-                                )}
-                            </CardHeader>
-
-                            <CardContent className="relative z-10 mt-auto p-5 pt-0">
-                                <div className="flex items-center justify-between border-t border-white/15 pt-4">
-                                    <div className="flex items-center gap-3">
-                                        <div className="flex -space-x-3 overflow-hidden">
-                                            {event.volunteers
-                                                .slice(0, 4)
-                                                .map((v, i) => (
-                                                    <div
-                                                        key={v.id ?? i}
-                                                        className="inline-flex h-9 w-9 items-center justify-center rounded-full border-2 border-white/40 bg-primary/80 text-[11px] font-bold text-white shadow-lg"
-                                                        title={v.member?.namalengkap ?? 'Volunteer'}
-                                                    >
-                                                        {v.member?.namalengkap
-                                                            ?.slice(0, 2)
-                                                            ?.toUpperCase() ?? '??'}
+                                            <div className={cn("flex min-w-0 flex-1 gap-3", isCard ? "flex-col" : "items-start")}>
+                                                {isCard && (
+                                                    <div className={cn(
+                                                        "relative isolate h-36 overflow-hidden bg-linear-to-br sm:h-40",
+                                                        isPast ? "from-slate-800 via-slate-700 to-stone-500" : "from-orange-950 via-orange-900 to-stone-700",
+                                                    )}>
+                                                        <img
+                                                            src={image || '/images/elshaddai-church-cover.jpg'}
+                                                            alt={image ? '' : 'Elshaddai Church'}
+                                                            loading="lazy"
+                                                            className={cn("absolute inset-0 size-full object-cover", isPast && "grayscale brightness-90")}
+                                                        />
+                                                        <div aria-hidden="true" className="absolute inset-0 bg-linear-to-t from-black/35 to-transparent" />
+                                                        <span className="absolute top-3 right-3 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium text-white bg-slate-950/85">
+                                                            {isPast ? <CheckCircle2 aria-hidden="true" className="size-3.5" /> :
+                                                                <span aria-hidden="true" className={cn("size-1.5 rounded-full", timing === 'ongoing' ? "bg-amber-300" : timing === 'upcoming' ? "bg-orange-300" : "bg-slate-300")} />}
+                                                            {status.label}
+                                                        </span>
+                                                        {scheduledDate && (
+                                                            <time dateTime={event.date ?? undefined} className={cn(
+                                                                "absolute bottom-3 left-4 flex flex-col rounded-lg px-3 py-2 text-center shadow-sm",
+                                                                timing === 'upcoming' ? "bg-orange-800 text-white" : isPast ? "bg-slate-100 text-slate-700" : "bg-white text-stone-900",
+                                                            )}>
+                                                                <span className="text-2xl leading-none font-semibold tracking-tight tabular-nums">{format(scheduledDate, 'dd')}</span>
+                                                                <span className="mt-1 text-[10px] leading-none font-semibold tracking-wide uppercase">{format(scheduledDate, 'MMM yyyy', { locale: id })}</span>
+                                                            </time>
+                                                        )}
                                                     </div>
+                                                )}
+                                                <div className={cn("min-w-0", isCard ? "space-y-2 px-4 pt-1 sm:px-5" : "space-y-1.5")}>
+                                                    {isCard && !groupByCategory && (
+                                                        <p className="break-words text-xs font-medium tracking-wide text-muted-foreground">{event.category?.trim() || 'Tanpa kategori'}</p>
+                                                    )}
+                                                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                                        <button
+                                                            type="button"
+                                                            className={cn("max-w-full text-left font-semibold break-words hover:underline", isCard && "text-xl leading-tight tracking-tight")}
+                                                            onClick={() =>
+                                                                setViewingEvent(
+                                                                    event,
+                                                                )
+                                                            }
+                                                        >
+                                                            {event.title}
+                                                        </button>
+                                                        {!isCard && <Badge className={status.className}>{status.label}</Badge>}
+                                                    </div>
+                                                    <div className="flex flex-col items-start gap-1.5 break-words sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4 sm:gap-y-1 text-xs text-muted-foreground">
+                                                        {!isCard && !groupByCategory && (
+                                                            <span>
+                                                                {event.category?.trim() ||
+                                                                    'Tanpa kategori'}
+                                                            </span>
+                                                        )}
+                                                        {isCard && event.time && <span className="inline-flex items-center gap-1.5"><Timer className="size-3.5" />{event.time.slice(0, 5)}</span>}
+                                                        {!isCard && scheduledDate && (
+                                                            <span className="inline-flex items-center gap-1">
+                                                                <CalendarDays className="size-3.5" />
+                                                                {format(
+                                                                    scheduledDate,
+                                                                    'dd MMM yyyy',
+                                                                    {
+                                                                        locale: id,
+                                                                    },
+                                                                )}
+                                                                {event.time &&
+                                                                    ' · ' +
+                                                                        event.time.slice(
+                                                                            0,
+                                                                            5,
+                                                                        )}
+                                                            </span>
+                                                        )}
+                                                        {event.location && (
+                                                            <span className="inline-flex items-center gap-1">
+                                                                <MapPin className="size-3.5 shrink-0" />
+                                                                {event.location}
+                                                            </span>
+                                                        )}
+                                                        <span className="inline-flex items-center gap-1">
+                                                            {isCard && <Users className="size-3.5" />}
+                                                            {
+                                                                event.volunteers
+                                                                    .length
+                                                            }{' '}
+                                                            volunteer
+                                                        </span>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <div className={cn("flex flex-wrap items-center justify-end gap-1 max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11", isCard ? "px-4 sm:px-5" : eventView === 'List' ? "md:max-w-[50%]" : "border-t pt-2")}>
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="sm"
+                                                    aria-label={`Lihat detail ${event.title}`}
+                                                    onClick={() => setViewingEvent(event)}
+                                                >
+                                                    Lihat detail
+                                                </Button>
+                                                {timing === 'ongoing' &&
+                                                    can_manage_events && (
+                                                        <Button
+                                                            size="sm"
+                                                            onClick={() =>
+                                                                router.get(
+                                                                    '/live-events',
+                                                                    {
+                                                                        event_id:
+                                                                            event.id,
+                                                                    },
+                                                                )
+                                                            }
+                                                        >
+                                                            Kelola live
+                                                        </Button>
+                                                    )}
+                                                {canSchedule && (
+                                                    <Button
+                                                        variant="outline"
+                                                        size="sm"
+                                                        onClick={() => {
+                                                            setActiveTab(
+                                                                isDepartmentScheduler
+                                                                    ? 'volunteers'
+                                                                    : 'basic',
+                                                            );
+                                                            setEditingEvent(
+                                                                event,
+                                                            );
+                                                        }}
+                                                    >
+                                                        <Pencil className="size-4" />
+                                                        {isDepartmentScheduler
+                                                            ? 'Atur jadwal'
+                                                            : 'Edit'}
+                                                    </Button>
+                                                )}
+                                                {!isCard && actions.map(({ label, icon: Icon, open }) => (
+                                                    <Button key={label} type="button" variant="ghost" size="sm" onClick={open}>
+                                                        <Icon aria-hidden="true" />{label}
+                                                    </Button>
                                                 ))}
-                                            {event.volunteers.length > 4 && (
-                                                    <div className="inline-flex h-9 w-9 items-center justify-center rounded-full border-2 border-white/40 bg-black/50 text-[11px] font-bold text-white shadow-lg">
-                                                    +{event.volunteers.length - 4}
+                                                {can_manage_events && (
+                                                    <Button
+                                                        type="button"
+                                                        variant="ghost"
+                                                        size="icon"
+                                                        className="text-destructive hover:text-destructive"
+                                                        aria-label={`Hapus event ${event.title}`}
+                                                        title="Hapus event"
+                                                        onClick={() => {
+                                                            if (window.confirm(`Hapus event "${event.title}"? Data rundown, volunteer, dan absensi terkait juga akan dihapus.`)) {
+                                                                router.delete(`/events/${event.id}`, { preserveScroll: true });
+                                                            }
+                                                        }}
+                                                    >
+                                                        <Trash2 aria-hidden="true" />
+                                                    </Button>
+                                                )}
+                                            </div>
+                                            {eventView === 'Card' && (
+                                                <div role="group" aria-label={`Pintasan untuk ${event.title}`}
+                                                    className="grid auto-cols-fr grid-flow-col divide-x divide-border/60 border-t bg-muted/25">
+                                                    {actions.map(({ label, icon: Icon, open }) => (
+                                                        <button key={label} type="button" onClick={open}
+                                                            className="flex min-h-14 flex-col items-center justify-center gap-1 px-1 py-2 text-xs font-medium hover:bg-accent focus-visible:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
+                                                            <Icon aria-hidden="true" className="size-4 text-foreground/70" />
+                                                            {label}
+                                                        </button>
+                                                    ))}
                                                 </div>
                                             )}
-                                        </div>
-                                        {event.volunteers.length > 0 && (
-                                            <div className="flex flex-col">
-                                                <span className="text-[10px] font-bold uppercase tracking-tighter text-white/60">Volunteer</span>
-                                                <span className="text-xs font-semibold leading-none text-white">{event.volunteers.length} Personel</span>
-                                            </div>
-                                        )}
-                                    </div>
-                                    <div className="flex gap-2">
-                                        {event.can_view_rundown && (
-                                            <Button
-                                                variant="outline"
-                                                size="icon"
-                                                className="h-10 w-10 rounded-xl border-white/20 bg-black/30 text-white hover:bg-white/20 hover:text-white"
-                                                title="Laporan Rundown"
-                                                aria-label="Laporan Rundown"
-                                                onClick={() => router.get(`/events/${event.id}/rundown-report`)}
-                                            >
-                                                <ScrollText className="h-5 w-5" />
-                                            </Button>
-                                        )}
-                                        <Button
-                                            variant="outline"
-                                            size="icon"
-                                            className="h-10 w-10 rounded-xl border-white/20 bg-black/30 text-white hover:bg-white/20 hover:text-white"
-                                            onClick={() => setQrEvent(event)}
-                                        >
-                                            <QrCode className="h-5 w-5" />
-                                        </Button>
-                                        <Button
-                                            variant={isEventOngoing ? 'default' : 'secondary'}
-                                            className={`relative h-10 gap-2 overflow-visible rounded-xl px-5 text-sm font-bold shadow-sm transition-all hover:shadow-md active:scale-95 ${
-                                                isEventOngoing
-                                                    ? 'animate-[pulse_2s_ease-in-out_infinite] bg-amber-500 text-white shadow-lg shadow-amber-500/40 hover:bg-amber-600 hover:shadow-amber-500/60'
-                                                    : 'border-white/20 bg-black/35 text-white hover:bg-white/20 hover:text-white'
-                                            }`}
-                                            onClick={() => {
-                                                if (isEventOngoing && can_manage_events) {
-                                                    router.get('/live-events', { event_id: event.id });
-
-                                                    return;
-                                                }
-
-                                                setViewingEvent(event);
-                                            }}
-                                        >
-                                            {isEventOngoing && (
-                                                <>
-                                                    <span className="pointer-events-none absolute -inset-1 rounded-xl border border-amber-300/90 opacity-80 animate-ping" />
-                                                    <span className="pointer-events-none absolute -inset-1.5 rounded-[14px] border border-amber-200/50 opacity-60 animate-[ping_2s_ease-out_infinite]" />
-                                                </>
-                                            )}
-                                            <span className="relative z-10">
-                                                {isEventOngoing && can_manage_events ? 'Kelola Event' : 'Detail'}
-                                            </span>
-                                        </Button>
-                                    </div>
-                                </div>
-                            </CardContent>
-                            </Card>
-                        );
-                    })}
-                                </div>
-                                )}
-                            </CollapsibleContent>
-                        </Collapsible>
-                        );
-                    })}
-                </div>
-                )}
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                        </section>
+                    ))}
 
                 {events.length === 0 && (
                     <div className="flex min-h-[450px] flex-col items-center justify-center rounded-[32px] border-2 border-dashed border-muted-foreground/20 bg-muted/5 p-12 text-center animate-in fade-in zoom-in duration-500">
@@ -1924,11 +1937,11 @@ formData.append('attachment', messageAttachment);
                     }
                 }}
             >
-                <DialogContent className="flex max-h-[calc(100vh-2rem)] max-w-5xl flex-col overflow-hidden rounded-[32px] border-none p-0 shadow-2xl">
-                    <DialogHeader className="shrink-0 border-b border-primary/5 bg-gradient-to-br from-primary/10 via-background to-background p-6 pb-5 sm:p-8 sm:pb-6">
+                <DialogContent className="flex h-dvh max-h-dvh w-full max-w-full flex-col gap-0 overflow-hidden rounded-none sm:h-auto sm:max-h-[calc(100vh-2rem)] sm:w-[98vw] sm:max-w-5xl sm:rounded-[32px] border-none p-0 shadow-2xl">
+                    <DialogHeader className="shrink-0 border-b border-primary/5 bg-gradient-to-br from-primary/10 via-background to-background p-4 text-left sm:p-8 sm:pb-6">
                         <div className="flex items-center justify-between">
                             <div className="space-y-1">
-                                <DialogTitle className="text-3xl font-black tracking-tight text-foreground/90">
+                                <DialogTitle className="pr-6 text-xl sm:text-3xl font-black tracking-tight text-foreground/90">
                                     {isDepartmentScheduler ? 'Penjadwalan Departemen' : editingEvent ? 'Edit Event' : 'Buat Event Baru'}
                                 </DialogTitle>
                                 <DialogDescription className="text-sm font-medium text-muted-foreground/80">
@@ -1942,7 +1955,7 @@ formData.append('attachment', messageAttachment);
                         </div>
 
                         {/* Tab Switcher */}
-                        <div className="mt-8 flex gap-1 p-1.5 bg-muted/40 rounded-2xl w-fit border border-border/40 backdrop-blur-md">
+                        <div className="mt-2 grid grid-cols-2 gap-1 p-1 sm:mt-8 sm:flex sm:w-fit sm:p-1.5 bg-muted/40 rounded-2xl border border-border/40 backdrop-blur-md">
                             {(isDepartmentScheduler
                                 ? [{ id: 'volunteers', label: 'Tim Volunteer', icon: Users }]
                                 : [
@@ -1957,9 +1970,10 @@ formData.append('attachment', messageAttachment);
                                 <button
                                     key={tab.id}
                                     type="button"
+                                    aria-pressed={activeTab === tab.id}
                                     onClick={() => setActiveTab(tab.id as any)}
                                     className={cn(
-                                        "flex items-center gap-2 px-6 py-2.5 rounded-xl text-xs font-bold transition-all duration-300",
+                                        "flex min-h-11 items-center justify-center gap-1.5 px-2 py-1.5 sm:gap-2 sm:px-6 sm:py-2.5 rounded-xl text-xs font-bold transition-all duration-300",
                                         activeTab === tab.id
                                             ? "bg-background text-primary shadow-lg shadow-primary/5 border border-primary/10 scale-[1.02]"
                                             : "text-muted-foreground hover:bg-background/50 hover:text-foreground"
@@ -1985,7 +1999,7 @@ formData.append('attachment', messageAttachment);
                             )}
                             {/* Tab Peserta Kelas */}
                             {activeTab === 'participants' && (
-                                <div className="p-8 space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
+                                <div className="p-4 sm:p-8 space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
                                     <div className="flex items-center justify-between">
                                         <div>
                                             <h3 className="text-lg font-bold text-foreground">Peserta Kelas Terdaftar</h3>
@@ -2074,7 +2088,7 @@ return;
                             )}
                             {/* Tab 1: Basic Info */}
                             {activeTab === 'basic' && (
-                                <div className="p-8 space-y-10 animate-in fade-in slide-in-from-bottom-4 duration-500">
+                                <div className="p-4 sm:p-8 space-y-10 animate-in fade-in slide-in-from-bottom-4 duration-500">
                                     <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
                                         <div className="lg:col-span-7 space-y-8">
                                             <section className="space-y-6">
@@ -2555,7 +2569,7 @@ return;
 
                             {/* Tab 2: Rundown */}
                             {activeTab === 'rundown' && (
-                                <div className="p-8 space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
+                                <div className="p-4 sm:p-8 space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
                                     <div className="flex flex-wrap items-center justify-between gap-3">
                                         <div className="space-y-1">
                                             <h3 className="text-lg font-bold text-foreground/90">Manajemen Rundown</h3>
@@ -2877,9 +2891,9 @@ return;
                                                                             </Select>
 
                                                                             {(item.arrangement?.song_flow || item.song?.arrangements?.[0]?.song_flow) && (
-                                                                                <div className="flex items-center gap-1.5 px-3 py-1 bg-emerald-50 rounded-lg w-fit border border-emerald-100/50">
-                                                                                    <ListChecks className="h-2.5 w-2.5 text-emerald-600" />
-                                                                                    <span className="text-[9px] font-black text-emerald-600 uppercase tracking-tight">
+                                                                                <div className="flex items-center gap-1.5 px-3 py-1 bg-orange-50 dark:bg-orange-950 rounded-lg w-fit border border-orange-100/50">
+                                                                                    <ListChecks className="h-2.5 w-2.5 text-orange-800 dark:text-orange-300" />
+                                                                                    <span className="text-[9px] font-black text-orange-800 dark:text-orange-300 uppercase tracking-tight">
                                                                                         Flow: {item.arrangement?.song_flow || item.song?.arrangements?.[0]?.song_flow}
                                                                                     </span>
                                                                                 </div>
@@ -2941,7 +2955,7 @@ return;
 
                             {/* Tab 3: Volunteers */}
                             {activeTab === 'volunteers' && (
-                                <div className="p-8 space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
+                                <div className="p-4 sm:p-8 space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
                                     <div className="flex items-center justify-between">
                                         <div className="space-y-1">
                                             <h3 className="text-lg font-bold text-foreground/90">Penugasan Tim Pelayanan</h3>
@@ -2975,7 +2989,7 @@ return;
                                                                 <div className="flex items-center justify-between px-1">
                                                                     <span className="text-[10px] font-bold text-muted-foreground/70 uppercase tracking-tighter">{role.role_name}</span>
                                                                     {getVolunteerValue(group.category, role.role_name, role.id) && (
-                                                                        <CheckCircle2 className="h-3 w-3 text-emerald-500" />
+                                                                        <CheckCircle2 className="h-3 w-3 text-orange-500" />
                                                                     )}
                                                                 </div>
                                                                 <SearchableSelect
@@ -3009,17 +3023,17 @@ return;
                         </div>
 
                         {/* Footer */}
-                        <div className="flex shrink-0 items-center justify-between border-t border-border/40 bg-gradient-to-t from-background via-background to-transparent p-5 backdrop-blur-md sm:p-8">
-                            <div className="flex items-center gap-3 text-muted-foreground">
-                                <div className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+                        <div className="flex shrink-0 items-center justify-between border-t border-border/40 bg-background p-3 pb-[max(.75rem,env(safe-area-inset-bottom))] sm:p-8">
+                            <div className="hidden items-center gap-3 text-muted-foreground sm:flex">
+                                <div className="h-2 w-2 rounded-full bg-orange-500 animate-pulse" />
                                 <span className="text-[10px] font-bold uppercase tracking-widest opacity-60">Sistem Siap</span>
                             </div>
-                            <div className="flex gap-4">
+                            <div className="flex w-full justify-end gap-2 sm:w-auto sm:gap-4">
                                 <DialogClose asChild>
                                     <Button
                                         type="button"
                                         variant="ghost"
-                                        className="h-14 px-8 rounded-[20px] font-bold text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                                        className="h-11 px-4 sm:h-14 sm:px-8 rounded-xl sm:rounded-[20px] font-bold text-muted-foreground hover:text-foreground hover:bg-muted/50"
                                     >
                                         Batal
                                     </Button>
@@ -3027,7 +3041,7 @@ return;
                                 <Button
                                     type="submit"
                                     disabled={processing || departmentScheduleProcessing}
-                                    className="h-14 px-10 rounded-[20px] font-bold shadow-2xl shadow-primary/20 hover:shadow-primary/40 transition-all duration-500 active:scale-95"
+                                    className="h-11 flex-1 px-4 sm:h-14 sm:flex-none sm:px-10 rounded-xl sm:rounded-[20px] font-bold shadow-2xl shadow-primary/20 hover:shadow-primary/40 transition-all duration-500 active:scale-95"
                                 >
                                     {processing || departmentScheduleProcessing
                                         ? 'Menyimpan...'
@@ -3231,7 +3245,7 @@ return;
                                                                                             <span className="rounded-md border border-amber-300 bg-amber-400 px-2 py-0.5 text-[10px] font-black text-amber-950 shadow-sm">KEY: {item.arrangement?.keys || item.song.arrangements?.[0]?.keys || '-'}</span>
                                                                                         </p>
                                                                                         {(item.arrangement?.song_flow || item.song.arrangements?.[0]?.song_flow) && (
-                                                                                            <p className="text-[9px] text-emerald-600 font-bold uppercase tracking-tight ml-3.5">
+                                                                                            <p className="text-[9px] text-orange-800 dark:text-orange-300 font-bold uppercase tracking-tight ml-3.5">
                                                                                                 Flow: {item.arrangement?.song_flow || item.song.arrangements?.[0]?.song_flow}
                                                                                             </p>
                                                                                         )}
@@ -3265,7 +3279,7 @@ return;
                                                 </h4>
                                                 <div className="flex flex-wrap items-center gap-3 text-[10px] font-semibold text-muted-foreground">
                                                     <span className="flex items-center gap-1.5">
-                                                        <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                                                        <span className="h-2 w-2 rounded-full bg-orange-500" />
                                                         Accepted
                                                     </span>
                                                     <span className="flex items-center gap-1.5">
@@ -3300,7 +3314,7 @@ return;
                                                                 className={cn(
                                                                     'shrink-0 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide',
                                                                     v.response_status === 'accepted'
-                                                                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                                                        ? 'border-orange-200 bg-orange-50 text-orange-800 dark:border-orange-800 dark:bg-orange-950 dark:text-orange-300'
                                                                         : v.response_status === 'declined'
                                                                           ? 'border-rose-200 bg-rose-50 text-rose-700'
                                                                           : 'border-amber-200 bg-amber-50 text-amber-700',
@@ -3681,11 +3695,12 @@ return;
                                     mereka
                                 </DialogDescription>
                             </DialogHeader>
-                            <div className="flex flex-col items-center justify-center space-y-6 p-6">
-                                <div className="rounded-xl border bg-white p-4 shadow-sm">
+                            <div className="flex min-w-0 flex-col items-center justify-center gap-4 sm:gap-6 sm:p-6">
+                                <div className="max-w-full rounded-xl border bg-white p-4 shadow-sm">
                                     <QRCodeComponent
                                         value={`${window.location.origin}/attendance/${qrEvent.id}/scan?event_id=${qrEvent.id}`}
                                         size={256}
+                                        className="h-auto max-w-full"
                                         level="H"
                                     />
                                 </div>
