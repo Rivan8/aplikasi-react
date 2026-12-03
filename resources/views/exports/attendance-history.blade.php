@@ -124,7 +124,7 @@
         <thead>
             <tr>
                 <th>ID</th>
-                <th>Nama Jemaat</th>
+                <th>Nama Volunteer</th>
                 <th>NIK</th>
                 <th>Pelayanan</th>
                 <th>Event</th>

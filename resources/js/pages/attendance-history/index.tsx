@@ -224,7 +224,7 @@ export default function AttendanceHistory({ attendances, events, view, filters }
                                 Laporan Proses Absensi
                             </h1>
                             <p className="max-w-2xl text-xs sm:text-sm text-sky-100 leading-relaxed font-medium">
-                                Kelola dan tinjau seluruh riwayat scan kehadiran jemaat &amp; volunteers secara mendalam.
+                                Kelola dan tinjau seluruh riwayat scan kehadiran Volunteer secara mendalam.
                             </p>
                         </div>
 
@@ -445,7 +445,7 @@ export default function AttendanceHistory({ attendances, events, view, filters }
                                 <Search className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
                                 <Input
                                     type="text"
-                                    placeholder="Ketik nama jemaat atau email..."
+                                    placeholder="Ketik nama Volunteer atau email..."
                                     value={searchQuery}
                                     onChange={(e) => setSearchQuery(e.target.value)}
                                     onKeyDown={(e) => {
@@ -542,7 +542,7 @@ export default function AttendanceHistory({ attendances, events, view, filters }
                         <table className="w-full text-left align-middle text-xs border-collapse">
                             <thead>
                                 <tr className="border-b border-slate-200 bg-slate-100 text-slate-800 font-bold text-[10px] uppercase tracking-wider">
-                                    <th className="px-5 py-3.5">Nama Jemaat / Volunteer</th>
+                                    <th className="px-5 py-3.5">Nama Volunteer</th>
                                     <th className="px-5 py-3.5">Pelayanan</th>
                                     <th className="px-5 py-3.5">Detail Event &amp; Sesi</th>
                                     <th className="px-5 py-3.5">Waktu Check-in</th>
@@ -559,7 +559,7 @@ export default function AttendanceHistory({ attendances, events, view, filters }
                                                     <Users className="h-6 w-6" />
                                                 </div>
                                                 <p className="font-bold text-sm text-slate-800">Belum ada data kehadiran</p>
-                                                <p className="text-xs text-slate-500 mt-1">Data absensi akan muncul secara otomatis setelah ada jemaat yang di-scan.</p>
+                                                <p className="text-xs text-slate-500 mt-1">Data absensi akan muncul secara otomatis setelah ada Volunteer yang di-scan.</p>
                                             </div>
                                         </td>
                                     </tr>
@@ -592,7 +592,7 @@ export default function AttendanceHistory({ attendances, events, view, filters }
                                                 </tr>
                                             )}
                                         <tr className="hover:bg-slate-50/80 transition-colors">
-                                            {/* Nama & Foto Jemaat */}
+                                            {/* Nama & Foto Volunteer */}
                                             <td className="px-5 py-3.5">
                                                 <div className="flex items-center gap-3">
                                                     <Avatar className="h-9 w-9 border border-slate-200 shrink-0 shadow-2xs">

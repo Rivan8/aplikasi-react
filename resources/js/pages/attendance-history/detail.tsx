@@ -583,7 +583,7 @@ export default function AttendanceReportDetail({
                                 Laporan Absensi Volunteers
                             </h1>
                             <p className="max-w-2xl text-xs sm:text-sm text-sky-100 leading-relaxed font-medium">
-                                Rekapitulasi kehadiran jemaat &amp; volunteers per pekan dalam periode{' '}
+                                Rekapitulasi kehadiran Volunteer per pekan dalam periode{' '}
                                 <span className="font-bold text-white underline underline-offset-4 decoration-white/30">
                                     {periodLabel}
                                 </span>.
@@ -906,7 +906,7 @@ export default function AttendanceReportDetail({
                                 <Search className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
                                 <Input
                                     type="text"
-                                    placeholder="Ketik nama jemaat atau NIK..."
+                                    placeholder="Ketik nama Volunteer atau NIK..."
                                     value={searchQuery}
                                     onChange={(e) =>
                                         setSearchQuery(e.target.value)
@@ -1091,7 +1091,7 @@ export default function AttendanceReportDetail({
                 <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs">
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/70 px-5 py-3">
                         <p className="text-xs font-bold text-slate-700">
-                            Daftar Kehadiran Jemaat
+                            Daftar Kehadiran Volunteer
                         </p>
                         <div className="flex items-center gap-2">
                             <label
@@ -1115,7 +1115,7 @@ export default function AttendanceReportDetail({
                                     ))}
                                 </SelectContent>
                             </Select>
-                            <span className="text-xs font-medium text-slate-500">jemaat per halaman</span>
+                            <span className="text-xs font-medium text-slate-500">Volunteer per halaman</span>
                         </div>
                     </div>
                     {processedRows.length === 0 ? (
@@ -1127,7 +1127,7 @@ export default function AttendanceReportDetail({
                                 Data Tidak Ditemukan
                             </h3>
                             <p className="mt-1 text-xs text-slate-500 max-w-xs">
-                                Tidak ada jemaat yang sesuai dengan pencarian atau filter yang dipilih.
+                                Tidak ada Volunteer yang sesuai dengan pencarian atau filter yang dipilih.
                             </p>
                             <Button
                                 onClick={resetFilters}
@@ -1156,7 +1156,7 @@ export default function AttendanceReportDetail({
                                             className="sticky left-[40px] z-30 group cursor-pointer bg-slate-100 px-3 py-3 min-w-[170px] border-r border-slate-200 font-bold text-[10px] uppercase tracking-wider text-slate-700 transition-colors hover:text-indigo-700"
                                         >
                                             <div className="flex items-center justify-between">
-                                                <span>User / Jemaat</span>
+                                                <span>Volunteer</span>
                                                 {renderSortIcon('name')}
                                             </div>
                                         </th>
@@ -1479,7 +1479,7 @@ export default function AttendanceReportDetail({
                             <p className="text-xs font-medium text-slate-500">
                                 Menampilkan <span className="font-bold text-slate-800">{paginatedRows.from ?? 0}</span> -{' '}
                                 <span className="font-bold text-slate-800">{paginatedRows.to ?? 0}</span> dari{' '}
-                                <span className="font-bold text-slate-800">{paginatedRows.total}</span> data jemaat
+                                <span className="font-bold text-slate-800">{paginatedRows.total}</span> data Volunteer
                             </p>
                             <div className="flex items-center gap-1.5">
                                 {paginatedRows.links.map((link, index) => {

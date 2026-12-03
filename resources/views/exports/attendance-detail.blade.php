@@ -469,9 +469,9 @@
         <table class="report-header">
             <tr>
                 <td>
-                    <div class="eyebrow"><span class="eyebrow-dot"></span>Sistem Absensi Jemaat</div>
+                    <div class="eyebrow"><span class="eyebrow-dot"></span>Sistem Absensi Volunteer</div>
                     <div class="report-title">Laporan Detail Kehadiran</div>
-                    <div class="report-subtitle">Rekapitulasi kehadiran jemaat per pekan &middot; {{ $periodLabel }}</div>
+                    <div class="report-subtitle">Rekapitulasi kehadiran Volunteer per pekan &middot; {{ $periodLabel }}</div>
                 </td>
                 <td class="period-cell">
                     <table class="period-card">
@@ -506,8 +506,8 @@
             <tr>
                 <td>
                     <div class="stat total">
-                        <div class="stat-label">Total Jemaat</div>
-                        <div class="stat-value">{{ $totalJemaat }} <span class="stat-unit">jemaat</span></div>
+                        <div class="stat-label">Total Volunteer</div>
+                        <div class="stat-value">{{ $totalJemaat }} <span class="stat-unit">Volunteer</span></div>
                     </div>
                 </td>
                 <td>
@@ -543,7 +543,7 @@
             <thead>
                 <tr>
                     <th rowspan="2" class="th-no">NO</th>
-                    <th rowspan="2" class="th-name">NAMA JEMAAT</th>
+                    <th rowspan="2" class="th-name">NAMA VOLUNTEER</th>
                     @foreach($months as $mIndex => $month)
                         <th colspan="{{ count($month['weeks']) }}" class="th-month {{ $mIndex > 0 ? 'month-start' : '' }}">
                             {{ strtoupper($monthNames[$month['month']] ?? $month['month']) }}
@@ -569,7 +569,7 @@
                         <tr class="dept-section">
                             <td colspan="{{ $sectionCols }}">
                                 Departemen &middot; {{ $currentDepartment }}
-                                <span class="dept-count">{{ $departmentCounts[$currentDepartment] ?? 0 }} jemaat</span>
+                                <span class="dept-count">{{ $departmentCounts[$currentDepartment] ?? 0 }} Volunteer</span>
                             </td>
                         </tr>
                     @endif
@@ -607,7 +607,7 @@
                 @empty
                     <tr>
                         <td colspan="{{ $sectionCols }}" class="empty-state">
-                            Belum ada data absensi jemaat untuk periode {{ $periodLabel }}.
+                            Belum ada data absensi Volunteer untuk periode {{ $periodLabel }}.
                         </td>
                     </tr>
                 @endforelse
@@ -628,7 +628,7 @@
 
         <table class="doc-footer">
             <tr>
-                <td>Sistem Absensi Jemaat &middot; Laporan Detail Kehadiran &middot; {{ $periodLabel }}</td>
+                <td>Sistem Absensi Volunteer &middot; Laporan Detail Kehadiran &middot; {{ $periodLabel }}</td>
                 <td class="doc-footer-right">Dicetak {{ $generatedAt }}</td>
             </tr>
         </table>
