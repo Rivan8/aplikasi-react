@@ -912,15 +912,11 @@ class EventController extends Controller
                 try {
                     $user = User::query()
                         ->where('member_id', $memberId)
-                        ->where(function ($query): void {
-                            $query->whereNotNull('email')->where('email', '!=', '')
-                                ->orWhereNotNull('expo_push_token')->where('expo_push_token', '!=', '')
-                                ->orWhereNotNull('fcm_token')->where('fcm_token', '!=', '');
-                        })
+                        ->reachableForEventNotifications()
                         ->first();
 
                     if ($user) {
-                        $user->notifyNow($notification);
+                        $user->notify($notification);
 
                         return;
                     }

@@ -425,12 +425,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
         try {
             $user = User::query()
                 ->where('member_id', $validated['member_id'])
-                ->whereNotNull('email')
-                ->where('email', '!=', '')
+                ->reachableForEventNotifications()
                 ->first();
 
             if ($user) {
-                $user->notifyNow($notification);
+                $user->notify($notification);
             } else {
                 $member = app(MemberApiService::class)->findById((string) $validated['member_id']);
                 $email = $member['email'] ?? null;

@@ -8,7 +8,43 @@ use App\Notifications\Channels\FcmPushChannel;
 use App\Notifications\EventMessageNotification;
 use App\Notifications\VolunteerScheduledNotification;
 use App\Services\MemberApiService;
+use Illuminate\Notifications\SendQueuedNotifications;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Queue;
+
+it('queues FCM for a replacement volunteer who only has a push token', function () {
+    Queue::fake();
+
+    $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+    $replacement = User::factory()->create([
+        'email' => '',
+        'member_id' => 'replacement-member',
+        'fcm_token' => 'replacement-device',
+    ]);
+    $event = Event::create([
+        'title' => 'Sunday Service',
+        'date' => '2026-10-01',
+        'time' => '09:00',
+        'location' => 'Main Hall',
+        'address' => 'Jl. Contoh 1',
+        'category' => 'Worship',
+        'expected' => 10,
+    ]);
+    $assignment = $event->volunteers()->create([
+        'member_id' => 'original-member',
+        'role_category' => 'worship',
+        'role_name' => 'Vocal',
+    ]);
+
+    $this->actingAs($admin)->post(route('dashboard.volunteer-assignments.replace', $assignment), [
+        'member_id' => $replacement->member_id,
+    ])->assertRedirect();
+
+    Queue::assertPushed(SendQueuedNotifications::class, fn ($job): bool => $job->notification instanceof VolunteerScheduledNotification
+        && $job->channels === [FcmPushChannel::class]
+        && $job->notifiables->first()->is($replacement)
+    );
+});
 
 it('sends a schedule notification to an external member without a local account', function () {
     Notification::fake();
@@ -108,6 +144,7 @@ it('builds a visible Expo payload for event messages', function () {
             'category' => 'event_message',
             'event_id' => $event->id,
             'message_id' => $message->id,
+            'sender_name' => 'Admin',
         ],
     ]);
 });
@@ -172,6 +209,9 @@ it('selects FCM and builds a data payload for event messages', function () {
                 'category' => 'event_message',
                 'event_id' => (string) $event->id,
                 'message_id' => (string) $message->id,
+                'sender_name' => 'Admin',
+                'title' => $message->title,
+                'body' => $message->body,
             ],
         ]);
 });
@@ -198,6 +238,8 @@ it('selects FCM for volunteer schedule notifications', function () {
             ],
             'data' => [
                 'notificationId' => '1000321',
+                'title' => 'Penjadwalan baru',
+                'body' => 'Anda menerima penjadwalan baru.',
             ],
         ]);
 });
