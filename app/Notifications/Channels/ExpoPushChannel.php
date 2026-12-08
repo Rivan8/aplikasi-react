@@ -36,9 +36,12 @@ class ExpoPushChannel
             $response->throw();
         }
 
-        $ticket = $response->json('data.0');
+        $ticket = $response->json('data');
+        if (is_array($ticket) && array_is_list($ticket)) {
+            $ticket = $ticket[0] ?? null;
+        }
         if (! is_array($ticket) || ($ticket['status'] ?? null) !== 'ok' || empty($ticket['id'])) {
-            $this->handleExpoError($ticket, $notifiable, $token);
+            $this->handleExpoError(is_array($ticket) ? $ticket : null, $notifiable, $token);
 
             return;
         }
@@ -53,7 +56,7 @@ class ExpoPushChannel
                 (string) $ticket['id'],
                 (int) $notifiable->getKey(),
                 $token,
-            )->delay(now()->addSeconds(5));
+            )->delay(now()->addMinutes(15));
         }
     }
 
@@ -64,7 +67,7 @@ class ExpoPushChannel
 
         Log::error('Expo Push API rejected notification.', [
             'error' => $error,
-            'message' => $ticket['message'] ?? null,
+            'message' => isset($ticket['message']) ? str_replace($token, '[redacted]', $ticket['message']) : null,
             'user_id' => $notifiable instanceof User ? $notifiable->getKey() : null,
         ]);
 

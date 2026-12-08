@@ -22,6 +22,11 @@ class FcmPushChannel
         $response = $this->client->send($token, $notification->toFcm($notifiable));
 
         if ($response->successful()) {
+            Log::info('FCM accepted push notification.', [
+                'message_id' => $response->json('name'),
+                'user_id' => $notifiable instanceof User ? $notifiable->getKey() : null,
+            ]);
+
             return;
         }
 

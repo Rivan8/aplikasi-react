@@ -525,21 +525,8 @@ class EventController extends Controller
 
         $event->update($data);
 
-        $previousMemberIds = $event->volunteers()->pluck('member_id')->map(fn ($id) => (string) $id)->all();
-        $event->volunteers()->delete();
-        $volunteers = is_string($request->volunteers) ? json_decode($request->volunteers, true) : $request->volunteers;
-        $newAssignments = [];
-        if (! empty($volunteers) && is_array($volunteers)) {
-            foreach ($volunteers as $v) {
-                if (! empty($v['member_id']) && $v['member_id'] !== 'none') {
-                    $volunteer = $event->volunteers()->create($v);
-                    if (! in_array((string) $v['member_id'], $previousMemberIds, true)) {
-                        $newAssignments[] = array_merge($v, ['assignment_id' => $volunteer->id]);
-                    }
-                }
-            }
-        }
-
+        $volunteers = json_decode($request->volunteers ?? '[]', true);
+        $newAssignments = $this->saveVolunteerAssignments($event, is_array($volunteers) ? $volunteers : []);
         $this->notifyScheduledUsers($event, $newAssignments, $memberApi);
 
         $this->syncSessions($event, $request->sessions);
@@ -622,94 +609,7 @@ class EventController extends Controller
             }
         }
 
-        $previousMemberIds = [];
-        $previousVolunteers = collect();
-        if ($authorizedRoleKeys !== []) {
-            $previousVolunteers = $event->volunteers()
-                ->where(function ($query) use ($authorizedRoleKeys) {
-                    foreach ($authorizedRoleKeys as $role) {
-                        $query->orWhere(fn ($roleQuery) => $roleQuery
-                            ->where('role_category', $role['role_category'])
-                            ->where('role_name', $role['role_name']));
-                    }
-                })
-                ->get();
-            $previousMemberIds = $previousVolunteers
-                ->pluck('member_id')
-                ->map(fn ($id) => (string) $id)
-                ->all();
-        }
-
-        $newAssignments = DB::transaction(function () use ($event, $assignments, $authorizedRoleKeys, $previousVolunteers, $previousMemberIds) {
-            if ($authorizedRoleKeys !== []) {
-                $event->volunteers()
-                    ->where(function ($query) use ($authorizedRoleKeys) {
-                        foreach ($authorizedRoleKeys as $role) {
-                            $query->orWhere(fn ($roleQuery) => $roleQuery
-                                ->where('role_category', $role['role_category'])
-                                ->where('role_name', $role['role_name']));
-                        }
-                    })
-                    ->delete();
-            }
-            $createdAssignments = [];
-
-            foreach ($assignments as $assignment) {
-                $memberKey = (string) $assignment['member_id'];
-                $previous = $previousVolunteers->first(
-                    fn (EventVolunteer $volunteer) => $volunteer->role_category === $assignment['role_category']
-                        && $volunteer->role_name === $assignment['role_name']
-                        && (string) $volunteer->member_id === $memberKey,
-                );
-
-                if (($assignment['response_status'] ?? null) === 'accepted') {
-                    $responseStatus = 'accepted';
-                    $responseReason = null;
-                    $respondedAt = $previous?->response_status === 'accepted'
-                        ? $previous->responded_at
-                        : now();
-                } else {
-                    $responseStatus = $previous?->response_status ?? 'pending';
-                    $responseReason = $previous?->response_reason;
-                    $respondedAt = $previous?->responded_at;
-                }
-
-                $attendanceRequested = array_key_exists('attendance_confirmed', $assignment)
-                    ? (bool) $assignment['attendance_confirmed']
-                    : null;
-
-                if ($attendanceRequested === null) {
-                    $attendanceConfirmed = $previous?->attendance_confirmed ?? false;
-                    $attendanceConfirmedAt = $previous?->attendance_confirmed_at;
-                } elseif ($attendanceRequested) {
-                    $attendanceConfirmed = true;
-                    $attendanceConfirmedAt = $previous?->attendance_confirmed === true
-                        ? $previous->attendance_confirmed_at
-                        : now();
-                } else {
-                    $attendanceConfirmed = false;
-                    $attendanceConfirmedAt = null;
-                }
-
-                $volunteer = $event->volunteers()->create([
-                    'member_id' => $memberKey,
-                    'role_category' => $assignment['role_category'],
-                    'role_name' => $assignment['role_name'],
-                    'response_status' => $responseStatus,
-                    'response_reason' => $responseReason,
-                    'responded_at' => $respondedAt,
-                    'attendance_confirmed' => $attendanceConfirmed,
-                    'attendance_confirmed_at' => $attendanceConfirmedAt,
-                ]);
-
-                if (! in_array((string) $assignment['member_id'], $previousMemberIds, true)) {
-                    $createdAssignments[] = array_merge($assignment, ['assignment_id' => $volunteer->id]);
-                }
-            }
-
-            return $createdAssignments;
-        });
-
+        $newAssignments = $this->saveVolunteerAssignments($event, $assignments, $authorizedRoleKeys);
         $this->notifyScheduledUsers($event, $newAssignments, $memberApi);
 
         return back()->with('success', 'Penjadwalan departemen berhasil diperbarui.');
@@ -889,6 +789,64 @@ class EventController extends Controller
                 );
             }
         }
+    }
+
+    private function saveVolunteerAssignments(Event $event, array $assignments, ?array $managedRoles = null): array
+    {
+        if ($managedRoles === []) {
+            return [];
+        }
+
+        return $event->getConnection()->transaction(function () use ($event, $assignments, $managedRoles) {
+            $event->newQuery()->lockForUpdate()->findOrFail($event->getKey());
+            $query = $event->volunteers();
+            if ($managedRoles !== null) {
+                $query->where(function ($query) use ($managedRoles) {
+                    foreach ($managedRoles as $role) {
+                        $query->orWhere($role);
+                    }
+                });
+            }
+
+            $remaining = $query->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            $created = [];
+            foreach ($assignments as $assignment) {
+                if (empty($assignment['member_id']) || $assignment['member_id'] === 'none') {
+                    continue;
+                }
+
+                $memberId = (string) $assignment['member_id'];
+                $previous = $remaining->first(fn (EventVolunteer $row): bool => (string) $row->member_id === $memberId
+                    && $row->role_category === $assignment['role_category']
+                    && $row->role_name === $assignment['role_name']);
+                $volunteer = $previous ?? $event->volunteers()->make(Arr::only($assignment, ['member_id', 'role_category', 'role_name']));
+
+                if ($managedRoles === null) {
+                    $volunteer->fill(Arr::only($assignment, ['response_status', 'response_reason', 'responded_at', 'attendance_confirmed', 'attendance_confirmed_at']));
+                } else {
+                    if (($assignment['response_status'] ?? null) === 'accepted' && $volunteer->response_status !== 'accepted') {
+                        $volunteer->fill(['response_status' => 'accepted', 'response_reason' => null, 'responded_at' => now()]);
+                    }
+                    if (array_key_exists('attendance_confirmed', $assignment) && (bool) $assignment['attendance_confirmed'] !== (bool) $volunteer->attendance_confirmed) {
+                        $volunteer->attendance_confirmed = (bool) $assignment['attendance_confirmed'];
+                        $volunteer->attendance_confirmed_at = $volunteer->attendance_confirmed ? now() : null;
+                    }
+                }
+
+                $volunteer->save();
+                if ($previous) {
+                    $remaining->forget($previous->id);
+                } else {
+                    $created[] = [...$assignment, 'assignment_id' => $volunteer->id];
+                }
+            }
+
+            if ($remaining->isNotEmpty()) {
+                $event->volunteers()->whereKey($remaining->modelKeys())->delete();
+            }
+
+            return $created;
+        });
     }
 
     private function notifyScheduledUsers(Event $event, array $assignments, MemberApiService $memberApi): void

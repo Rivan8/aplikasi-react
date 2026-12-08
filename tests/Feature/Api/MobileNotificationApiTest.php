@@ -4,6 +4,7 @@ use App\Models\Event;
 use App\Models\EventMessage;
 use App\Models\EventVolunteer;
 use App\Models\User;
+use App\Notifications\VolunteerScheduledNotification;
 use Illuminate\Support\Str;
 
 function createMobileNotificationFixture(string $memberId): array
@@ -50,6 +51,11 @@ it('mobile receives schedule and event message notifications', function () {
     ]);
     [$assignment, $message] = createMobileNotificationFixture($memberId);
 
+    $push = new VolunteerScheduledNotification($assignment->event, $assignment->role_name, $assignment->id);
+    expect($push->toFcm($user)['android']['notification']['notification_count'])->toBe(2)
+        ->and($push->toFcm($user)['apns']['payload']['aps']['badge'])->toBe(2)
+        ->and($push->toExpo($user)['badge'])->toBe(2);
+
     $this->withHeader('Authorization', 'Bearer '.$token)
         ->getJson('/api/mobile/v1/me/notifications')
         ->assertOk()
@@ -61,7 +67,12 @@ it('mobile receives schedule and event message notifications', function () {
             'response_status' => 'pending',
             'is_read' => false,
         ])
-        ->assertJsonFragment(['id' => 2000000 + $message->id, 'category' => 'event_message', 'is_read' => false, 'sender_name' => 'Pembina Volunteer']);
+        ->assertJsonFragment(['id' => 2000000 + $message->id, 'category' => 'event_message', 'description' => 'Mohon hadir 30 menit', 'body' => $message->body, 'is_read' => false, 'sender_name' => 'Pembina Volunteer']);
+
+    $this->postJson('/api/mobile/v1/me/notifications/'.(1000000 + $assignment->id).'/read')->assertOk();
+    expect($push->toFcm($user)['data']['badge'])->toBe('1');
+    $this->postJson('/api/mobile/v1/me/notifications/'.(2000000 + $message->id).'/read')->assertOk();
+    expect($push->toExpo($user)['badge'])->toBe(0);
 });
 
 it('reading a schedule notification keeps it available as read', function () {

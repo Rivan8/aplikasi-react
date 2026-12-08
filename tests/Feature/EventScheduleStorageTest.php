@@ -38,9 +38,7 @@ it('stores training and other schedules in json columns', function () {
 
     $response->assertRedirect();
 
-    $event = Event::latest()->first();
-
-    expect($event)->not->toBeNull();
+    $event = Event::where('title', 'Event Uji Jadwal')->latest('id')->firstOrFail();
     expect($event->training_schedules)->toMatchArray([
         [
             'date' => '2026-09-01',

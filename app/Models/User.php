@@ -67,6 +67,22 @@ class User extends Authenticatable
         return $this->hasOne(MemberDetail::class, 'member_id', 'member_id');
     }
 
+    public function unreadMobileNotificationCount(): int
+    {
+        if (blank($this->member_id)) {
+            return 0;
+        }
+
+        $schedules = EventVolunteer::where('member_id', $this->member_id)
+            ->where(fn (Builder $query) => $query->whereNull('response_status')->orWhere('response_status', 'pending'))
+            ->count();
+        $messages = EventMessage::whereHas('event.volunteers', fn (Builder $query) => $query->where('member_id', $this->member_id))
+            ->whereDoesntHave('reads', fn (Builder $query) => $query->where('user_id', $this->getKey()))
+            ->count();
+
+        return $schedules + $messages;
+    }
+
     public function categoryRoles()
     {
         return $this->belongsToMany(CategoryRole::class, 'user_category_roles');

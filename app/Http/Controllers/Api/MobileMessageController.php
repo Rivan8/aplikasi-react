@@ -79,6 +79,7 @@ class MobileMessageController extends Controller
             'event_id' => $message->event_id,
             'event_title' => $message->event?->title,
             'title' => $message->title,
+            'preview' => $message->notificationPreview(),
             'body' => $message->body,
             'sender_name' => $message->sender_name,
             'attachment' => $message->attachment_path ? [

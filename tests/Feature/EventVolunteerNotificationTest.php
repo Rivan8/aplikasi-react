@@ -1,6 +1,11 @@
 <?php
 
+use App\Jobs\CheckExpoPushReceipt;
+use App\Models\Category;
+use App\Models\CategoryRole;
+use App\Models\Department;
 use App\Models\Event;
+use App\Models\EventMessage;
 use App\Models\EventVolunteer;
 use App\Models\User;
 use App\Notifications\Channels\ExpoPushChannel;
@@ -9,8 +14,70 @@ use App\Notifications\EventMessageNotification;
 use App\Notifications\VolunteerScheduledNotification;
 use App\Services\MemberApiService;
 use Illuminate\Notifications\SendQueuedNotifications;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
+
+it('reads single and batched Expo tickets for a scheduled volunteer', function (bool $batch) {
+    Queue::fake();
+    $ticket = ['status' => 'ok', 'id' => 'receipt-123'];
+    Http::fake(['exp.host/*' => Http::response(['data' => $batch ? [$ticket] : $ticket])]);
+    $recipient = User::factory()->create(['expo_push_token' => 'ExpoPushToken[device]']);
+    $notification = new VolunteerScheduledNotification(new Event(['title' => 'Latihan']), 'Vocal', 42);
+
+    (new ExpoPushChannel)->send($recipient, $notification);
+
+    Queue::assertPushed(CheckExpoPushReceipt::class);
+})->with([false, true]);
+
+it('clears an unregistered Expo token reported in a single ticket', function () {
+    Queue::fake();
+    Http::fake(['exp.host/*' => Http::response(['data' => ['status' => 'error', 'details' => ['error' => 'DeviceNotRegistered']]])]);
+    $recipient = User::factory()->create(['expo_push_token' => 'ExpoPushToken[obsolete]']);
+
+    (new ExpoPushChannel)->send($recipient, new VolunteerScheduledNotification(new Event, 'Vocal', 42));
+
+    expect($recipient->fresh()->expo_push_token)->toBeNull();
+    Queue::assertNothingPushed();
+});
+
+it('notifies a new role once and preserves existing assignment links on subsequent saves', function (string $screen) {
+    Queue::fake();
+    $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+    $volunteer = User::factory()->create(['member_id' => fake()->uuid(), 'fcm_token' => 'schedule-device']);
+    $category = Category::create(['name' => fake()->uuid()]);
+    $department = Department::create(['name' => fake()->uuid()]);
+    foreach (['Vocal', 'Keys'] as $role) {
+        CategoryRole::create(['category_id' => $category->id, 'department_id' => $department->id, 'role_name' => $role]);
+    }
+    $details = [
+        'title' => 'Sunday Service',
+        'category' => $category->name,
+        'date' => '2026-12-13',
+        'time' => '09:00',
+        'expected' => 2,
+        'location' => 'Hall',
+        'address' => 'Jl. Contoh',
+    ];
+    $event = Event::create($details);
+    $first = ['member_id' => $volunteer->member_id, 'role_category' => $department->name, 'role_name' => 'Vocal'];
+    $accepted = $event->volunteers()->create([...$first, 'response_status' => 'accepted']);
+    $payload = ['volunteers' => json_encode([$first, [...$first, 'role_name' => 'Keys']])];
+    $this->actingAs($admin);
+    $save = fn () => $screen === 'scheduler'
+        ? $this->post(route('events.volunteers.update', $event), $payload)
+        : $this->put(route('events.update', $event), [...$details, ...$payload]);
+
+    $save()->assertSessionHasNoErrors()->assertRedirect();
+    $assignmentId = $event->volunteers()->where('role_name', 'Keys')->sole()->id;
+    $save()->assertSessionHasNoErrors()->assertRedirect();
+
+    expect($accepted->fresh()->response_status)->toBe('accepted')
+        ->and($event->volunteers()->where('role_name', 'Keys')->sole()->id)->toBe($assignmentId);
+    $push = Queue::pushed(SendQueuedNotifications::class, fn ($job): bool => $job->channels === [FcmPushChannel::class])->sole();
+    expect($push->notifiables->first()->is($volunteer))->toBeTrue()
+        ->and($push->notification->toFcm($volunteer)['data']['notificationId'])->toBe((string) (1000000 + $assignmentId));
+})->with(['scheduler', 'event editor']);
 
 it('queues FCM for a replacement volunteer who only has a push token', function () {
     Queue::fake();
@@ -84,6 +151,7 @@ it('notifies assigned users when an event message is created', function () {
     Notification::fake();
 
     $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+    $unassigned = User::factory()->create(['member_id' => 'other-member', 'fcm_token' => 'other-device']);
     $volunteer = User::factory()->create([
         'member_id' => 'message-member-1',
         'expo_push_token' => 'ExponentPushToken[test-token]',
@@ -111,7 +179,21 @@ it('notifies assigned users when an event message is created', function () {
         'body' => 'Mohon hadir 30 menit lebih awal.',
     ])->assertRedirect();
 
-    Notification::assertSentTo($volunteer, EventMessageNotification::class);
+    Notification::assertNotSentTo($admin, EventMessageNotification::class);
+    Notification::assertNotSentTo($unassigned, EventMessageNotification::class);
+    Notification::assertSentTo($volunteer, EventMessageNotification::class, function ($notification) use ($volunteer, $event) {
+        expect($notification->shouldSend($volunteer, FcmPushChannel::class))->toBeTrue();
+        $event->volunteers()->where('member_id', $volunteer->member_id)->delete();
+        expect($notification->shouldSend($volunteer, FcmPushChannel::class))->toBeFalse();
+
+        return true;
+    });
+});
+
+it('limits message previews to twenty visible characters', function () {
+    $prefix = str_repeat('a', 19).'👩🏽‍🎤';
+    expect((new EventMessage(['body' => '<b>'.$prefix.'</b> berikutnya']))->notificationPreview())->toBe($prefix)
+        ->and((new EventMessage(['body' => 'Singkat']))->notificationPreview())->toBe('Singkat');
 });
 
 it('builds a visible Expo payload for event messages', function () {
@@ -135,8 +217,8 @@ it('builds a visible Expo payload for event messages', function () {
 
     expect((new EventMessageNotification($message))->toExpo($user))->toMatchArray([
         'to' => 'ExponentPushToken[test-token]',
-        'title' => 'Jadwal pelayanan baru',
-        'body' => 'Anda mendapatkan jadwal pelayanan.',
+        'title' => 'Pesan masuk · Jadwal pelayanan baru',
+        'body' => 'Anda mendapatkan jad',
         'sound' => 'default',
         'channelId' => 'default',
         'data' => [
@@ -166,12 +248,15 @@ it('builds a visible Expo payload for volunteer schedules', function () {
 
     expect((new VolunteerScheduledNotification($event, 'Vocal', 321))->toExpo($user))->toMatchArray([
         'to' => 'ExponentPushToken[test-token]',
-        'title' => 'Penjadwalan baru',
-        'body' => 'Anda menerima penjadwalan baru.',
+        'title' => 'Jadwal pelayanan · Sunday Service',
+        'body' => 'Vocal · Kamis, 1 Okt 2026 · 09:00',
         'sound' => 'default',
         'channelId' => 'default',
         'data' => [
             'notificationId' => (string) (1000000 + 321),
+            'category' => 'schedule_pending',
+            'assignment_id' => '321',
+            'event_id' => (string) $event->id,
         ],
     ]);
 });
@@ -201,17 +286,18 @@ it('selects FCM and builds a data payload for event messages', function () {
         ->and($notification->via($user))->not->toContain(ExpoPushChannel::class)
         ->and($notification->toFcm($user))->toMatchArray([
             'notification' => [
-                'title' => 'Persiapan pelayanan',
-                'body' => 'Mohon hadir 30 menit lebih awal.',
+                'title' => 'Pesan masuk · Persiapan pelayanan',
+                'body' => 'Mohon hadir 30 menit',
             ],
             'data' => [
                 'url' => '/messages',
                 'category' => 'event_message',
                 'event_id' => (string) $event->id,
                 'message_id' => (string) $message->id,
+                'badge' => '0',
                 'sender_name' => 'Admin',
-                'title' => $message->title,
-                'body' => $message->body,
+                'title' => 'Pesan masuk · Persiapan pelayanan',
+                'body' => 'Mohon hadir 30 menit',
             ],
         ]);
 });
@@ -233,13 +319,17 @@ it('selects FCM for volunteer schedule notifications', function () {
     expect($notification->via($user))->toContain(FcmPushChannel::class)
         ->and($notification->toFcm($user))->toMatchArray([
             'notification' => [
-                'title' => 'Penjadwalan baru',
-                'body' => 'Anda menerima penjadwalan baru.',
+                'title' => 'Jadwal pelayanan · Sunday Service',
+                'body' => 'Vocal · Kamis, 1 Okt 2026 · 09:00',
             ],
             'data' => [
                 'notificationId' => '1000321',
-                'title' => 'Penjadwalan baru',
-                'body' => 'Anda menerima penjadwalan baru.',
+                'badge' => '0',
+                'category' => 'schedule_pending',
+                'assignment_id' => '321',
+                'event_id' => (string) $event->id,
+                'title' => 'Jadwal pelayanan · Sunday Service',
+                'body' => 'Vocal · Kamis, 1 Okt 2026 · 09:00',
             ],
         ]);
 });

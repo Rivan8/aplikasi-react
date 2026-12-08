@@ -36,6 +36,16 @@ class EventMessage extends Model
         return $this->sender?->name ?: 'Admin';
     }
 
+    public function notificationTitle(): string
+    {
+        return $this->title ? 'Pesan masuk · '.$this->title : 'Pesan masuk';
+    }
+
+    public function notificationPreview(): string
+    {
+        return grapheme_substr(strip_tags($this->body ?? ''), 0, 20);
+    }
+
     public function reads()
     {
         return $this->hasMany(EventMessageRead::class);

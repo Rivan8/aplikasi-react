@@ -50,6 +50,27 @@ class VolunteerScheduledNotification extends Notification implements ShouldQueue
         return $channels;
     }
 
+    private function pushContent(): array
+    {
+        $date = $this->event->date ? Carbon::parse($this->event->date)->locale('id')->translatedFormat('l, j M Y') : null;
+        $time = $this->event->time ? substr((string) $this->event->time, 0, 5) : null;
+
+        return [
+            'title' => 'Jadwal pelayanan · '.$this->event->title,
+            'body' => implode(' · ', array_filter([$this->roleName, $date, $time])),
+        ];
+    }
+
+    private function pushData(): array
+    {
+        return [
+            'category' => 'schedule_pending',
+            'notificationId' => (string) (1000000 + $this->assignmentId),
+            'event_id' => (string) $this->event->getKey(),
+            'assignment_id' => (string) $this->assignmentId,
+        ];
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -57,14 +78,11 @@ class VolunteerScheduledNotification extends Notification implements ShouldQueue
     {
         return [
             'to' => $notifiable->expo_push_token,
-            'title' => 'Penjadwalan baru',
-            'body' => 'Anda menerima penjadwalan baru.',
+            ...$this->pushContent(),
             'sound' => 'default',
             'channelId' => 'default',
-            'badge' => 1,
-            'data' => [
-                'notificationId' => (string) (1000000 + $this->assignmentId),
-            ],
+            'badge' => $notifiable->unreadMobileNotificationCount(),
+            'data' => $this->pushData(),
         ];
     }
 
@@ -73,23 +91,17 @@ class VolunteerScheduledNotification extends Notification implements ShouldQueue
      */
     public function toFcm(object $notifiable): array
     {
-        $title = 'Penjadwalan baru';
-        $body = 'Anda menerima penjadwalan baru.';
+        $content = $this->pushContent();
+        $badge = $notifiable->unreadMobileNotificationCount();
 
         return [
-            'notification' => [
-                'title' => $title,
-                'body' => $body,
-            ],
-            'data' => [
-                'notificationId' => (string) (1000000 + $this->assignmentId),
-                'title' => $title,
-                'body' => $body,
-            ],
+            'notification' => $content,
+            'data' => [...$this->pushData(), ...$content, 'badge' => (string) $badge],
             'android' => [
                 'priority' => 'high',
                 'notification' => [
                     'channel_id' => 'default',
+                    'notification_count' => $badge,
                     'sound' => 'default',
                 ],
             ],
@@ -97,7 +109,7 @@ class VolunteerScheduledNotification extends Notification implements ShouldQueue
                 'payload' => [
                     'aps' => [
                         'sound' => 'default',
-                        'badge' => 1,
+                        'badge' => $badge,
                     ],
                 ],
             ],

@@ -5,6 +5,9 @@ use App\Services\FirebaseMessagingClient;
 use GuzzleHttp\Psr7\Response as GuzzleResponse;
 use Illuminate\Http\Client\Response;
 use Illuminate\Notifications\Notification;
+use Tests\TestCase;
+
+uses(TestCase::class);
 
 it('sends an FCM notification for a registered device token', function () {
     $notifiable = (object) ['fcm_token' => 'fcm-device-token'];

@@ -3,6 +3,8 @@
 namespace App\Notifications;
 
 use App\Models\EventMessage;
+use App\Models\EventVolunteer;
+use App\Models\User;
 use App\Notifications\Channels\ExpoPushChannel;
 use App\Notifications\Channels\FcmPushChannel;
 use Illuminate\Bus\Queueable;
@@ -41,6 +43,14 @@ class EventMessageNotification extends Notification implements ShouldQueue
         return $channels;
     }
 
+    public function shouldSend(object $notifiable, string $channel): bool
+    {
+        return $notifiable instanceof User && filled($notifiable->member_id)
+            && EventVolunteer::where('event_id', $this->eventMessage->event_id)
+                ->where('member_id', $notifiable->member_id)
+                ->exists();
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -48,10 +58,10 @@ class EventMessageNotification extends Notification implements ShouldQueue
     {
         return [
             'to' => $notifiable->expo_push_token,
-            'title' => $this->eventMessage->title,
-            'body' => $this->eventMessage->body,
+            'title' => $this->eventMessage->notificationTitle(),
+            'body' => $this->eventMessage->notificationPreview(),
             'sound' => 'default',
-            'badge' => 1,
+            'badge' => $notifiable->unreadMobileNotificationCount(),
             'channelId' => 'default',
             'data' => [
                 'url' => '/messages',
@@ -68,8 +78,9 @@ class EventMessageNotification extends Notification implements ShouldQueue
      */
     public function toFcm(object $notifiable): array
     {
-        $title = $this->eventMessage->title ?: 'Pesan event';
-        $body = mb_substr($this->eventMessage->body ?? '', 0, 180);
+        $title = $this->eventMessage->notificationTitle();
+        $body = $this->eventMessage->notificationPreview();
+        $badge = $notifiable->unreadMobileNotificationCount();
 
         return [
             'notification' => [
@@ -81,6 +92,7 @@ class EventMessageNotification extends Notification implements ShouldQueue
                 'category' => 'event_message',
                 'event_id' => (string) $this->eventMessage->event_id,
                 'message_id' => (string) $this->eventMessage->id,
+                'badge' => (string) $badge,
                 'sender_name' => (string) ($this->eventMessage->sender_name ?? ''),
                 'title' => $title,
                 'body' => $body,
@@ -89,6 +101,7 @@ class EventMessageNotification extends Notification implements ShouldQueue
                 'priority' => 'high',
                 'notification' => [
                     'channel_id' => 'default',
+                    'notification_count' => $badge,
                     'sound' => 'default',
                 ],
             ],
@@ -96,7 +109,7 @@ class EventMessageNotification extends Notification implements ShouldQueue
                 'payload' => [
                     'aps' => [
                         'sound' => 'default',
-                        'badge' => 1,
+                        'badge' => $badge,
                     ],
                 ],
             ],

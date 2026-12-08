@@ -50,7 +50,7 @@ class MobileNotificationController extends Controller
             }
         }
 
-        $messages = EventMessage::with(['event', 'sender:id,name', 'reads'])
+        $messages = EventMessage::with(['sender:id,name', 'reads'])
             ->when($memberId, fn ($query) => $query->whereHas('event.volunteers', fn ($volunteers) => $volunteers->where('member_id', $memberId)))
             ->when(! $memberId, fn ($query) => $query->whereKey(0))
             ->latest()
@@ -67,11 +67,10 @@ class MobileNotificationController extends Controller
         }
 
         foreach ($messages as $msg) {
-            $event = $msg->event;
             $notifications[] = [
                 'id' => 2000000 + (int) $msg->id,
-                'title' => $msg->title ?: ($event ? "Pesan: {$event->title}" : 'Pesan event'),
-                'description' => mb_substr(strip_tags($msg->body ?? ''), 0, 120),
+                'title' => $msg->notificationTitle(),
+                'description' => $msg->notificationPreview(),
                 'body' => $msg->body,
                 'sender_name' => $msg->sender_name,
                 'event_id' => $msg->event_id,
