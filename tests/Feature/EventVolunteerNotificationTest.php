@@ -3,6 +3,8 @@
 use App\Models\Event;
 use App\Models\EventVolunteer;
 use App\Models\User;
+use App\Notifications\Channels\ExpoPushChannel;
+use App\Notifications\Channels\FcmPushChannel;
 use App\Notifications\EventMessageNotification;
 use App\Notifications\VolunteerScheduledNotification;
 use App\Services\MemberApiService;
@@ -135,4 +137,67 @@ it('builds a visible Expo payload for volunteer schedules', function () {
             'notificationId' => (string) (1000000 + 321),
         ],
     ]);
+});
+
+it('selects FCM and builds a data payload for event messages', function () {
+    $event = Event::create([
+        'title' => 'Sunday Service',
+        'date' => '2026-10-01',
+        'time' => '09:00',
+        'location' => 'Main Hall',
+        'address' => 'Jl. Contoh 1',
+        'category' => 'Worship',
+        'attendance_type' => 'volunteer',
+        'expected' => 10,
+    ]);
+    $message = $event->messages()->create([
+        'title' => 'Persiapan pelayanan',
+        'body' => 'Mohon hadir 30 menit lebih awal.',
+    ]);
+    $user = User::factory()->create([
+        'fcm_token' => 'fcm-device-token',
+        'expo_push_token' => 'ExponentPushToken[legacy-token]',
+    ]);
+    $notification = new EventMessageNotification($message);
+
+    expect($notification->via($user))->toContain(FcmPushChannel::class)
+        ->and($notification->via($user))->not->toContain(ExpoPushChannel::class)
+        ->and($notification->toFcm($user))->toMatchArray([
+            'notification' => [
+                'title' => 'Persiapan pelayanan',
+                'body' => 'Mohon hadir 30 menit lebih awal.',
+            ],
+            'data' => [
+                'url' => '/messages',
+                'category' => 'event_message',
+                'event_id' => (string) $event->id,
+                'message_id' => (string) $message->id,
+            ],
+        ]);
+});
+
+it('selects FCM for volunteer schedule notifications', function () {
+    $event = Event::create([
+        'title' => 'Sunday Service',
+        'date' => '2026-10-01',
+        'time' => '09:00',
+        'location' => 'Main Hall',
+        'address' => 'Jl. Contoh 1',
+        'category' => 'Worship',
+        'attendance_type' => 'volunteer',
+        'expected' => 10,
+    ]);
+    $user = User::factory()->create(['fcm_token' => 'fcm-device-token']);
+    $notification = new VolunteerScheduledNotification($event, 'Vocal', 321);
+
+    expect($notification->via($user))->toContain(FcmPushChannel::class)
+        ->and($notification->toFcm($user))->toMatchArray([
+            'notification' => [
+                'title' => 'Penjadwalan baru',
+                'body' => 'Anda menerima penjadwalan baru.',
+            ],
+            'data' => [
+                'notificationId' => '1000321',
+            ],
+        ]);
 });

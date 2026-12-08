@@ -39,7 +39,8 @@ class EventMessageController extends Controller
             ->whereIn('member_id', $eventMessage->event->volunteers()->pluck('member_id'))
             ->where(function ($query): void {
                 $query->whereNotNull('email')->where('email', '!=', '')
-                    ->orWhereNotNull('expo_push_token')->where('expo_push_token', '!=', '');
+                    ->orWhereNotNull('expo_push_token')->where('expo_push_token', '!=', '')
+                    ->orWhereNotNull('fcm_token')->where('fcm_token', '!=', '');
             })
             ->get()
             ->each(fn (User $user): mixed => $user->notify(new EventMessageNotification($eventMessage)));

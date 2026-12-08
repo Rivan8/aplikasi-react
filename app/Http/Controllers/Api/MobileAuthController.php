@@ -85,6 +85,13 @@ class MobileAuthController extends Controller
             } else {
                 $user->forceFill(['remember_token' => null])->save();
             }
+
+            $user->newQuery()
+                ->whereKey($user->getKey())
+                ->update([
+                    'fcm_token' => null,
+                    'expo_push_token' => null,
+                ]);
         }
 
         return response()->json([
@@ -127,9 +134,9 @@ class MobileAuthController extends Controller
             ], 422);
         }
 
-        $request->user()->update([
-            $tokenType === 'fcm' ? 'fcm_token' : 'expo_push_token' => $validated['token'],
-        ]);
+        $request->user()->update($tokenType === 'fcm'
+            ? ['fcm_token' => $validated['token'], 'expo_push_token' => null]
+            : ['expo_push_token' => $validated['token'], 'fcm_token' => null]);
 
         return response()->json([
             'message' => 'Token push berhasil disimpan.',

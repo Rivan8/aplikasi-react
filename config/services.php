@@ -50,4 +50,9 @@ return [
         'nik_length' => env('MYESC_NIK_LENGTH', 16),
     ],
 
+    'firebase' => [
+        'project_id' => env('FIREBASE_PROJECT_ID'),
+        'credentials' => env('FIREBASE_CREDENTIALS'),
+    ],
+
 ];

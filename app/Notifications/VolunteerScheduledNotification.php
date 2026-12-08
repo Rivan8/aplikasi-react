@@ -5,6 +5,7 @@ namespace App\Notifications;
 use App\Models\Event;
 use App\Models\User;
 use App\Notifications\Channels\ExpoPushChannel;
+use App\Notifications\Channels\FcmPushChannel;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -30,9 +31,23 @@ class VolunteerScheduledNotification extends Notification implements ShouldQueue
      */
     public function via(object $notifiable): array
     {
-        return $notifiable instanceof User
-            ? ['mail', ExpoPushChannel::class]
-            : ['mail'];
+        if (! $notifiable instanceof User) {
+            return ['mail'];
+        }
+
+        $channels = [];
+
+        if (is_string($notifiable->email) && $notifiable->email !== '') {
+            $channels[] = 'mail';
+        }
+
+        if (is_string($notifiable->fcm_token) && $notifiable->fcm_token !== '') {
+            $channels[] = FcmPushChannel::class;
+        } elseif (is_string($notifiable->expo_push_token) && $notifiable->expo_push_token !== '') {
+            $channels[] = ExpoPushChannel::class;
+        }
+
+        return $channels;
     }
 
     /**
@@ -49,6 +64,42 @@ class VolunteerScheduledNotification extends Notification implements ShouldQueue
             'badge' => 1,
             'data' => [
                 'notificationId' => (string) (1000000 + $this->assignmentId),
+            ],
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function toFcm(object $notifiable): array
+    {
+        $title = 'Penjadwalan baru';
+        $body = 'Anda menerima penjadwalan baru.';
+
+        return [
+            'notification' => [
+                'title' => $title,
+                'body' => $body,
+            ],
+            'data' => [
+                'notificationId' => (string) (1000000 + $this->assignmentId),
+                'title' => $title,
+                'body' => $body,
+            ],
+            'android' => [
+                'priority' => 'high',
+                'notification' => [
+                    'channel_id' => 'default',
+                    'sound' => 'default',
+                ],
+            ],
+            'apns' => [
+                'payload' => [
+                    'aps' => [
+                        'sound' => 'default',
+                        'badge' => 1,
+                    ],
+                ],
             ],
         ];
     }

@@ -8,6 +8,7 @@ it('stores an FCM push token for the authenticated mobile user', function () {
     $user = User::factory()->create([
         'role' => 'user',
         'api_token' => hash('sha256', $plainToken),
+        'expo_push_token' => 'ExponentPushToken[old-token]',
     ]);
 
     $this->withHeader('Authorization', 'Bearer '.$plainToken)
@@ -19,7 +20,8 @@ it('stores an FCM push token for the authenticated mobile user', function () {
         ->assertJsonPath('data.token_type', 'fcm')
         ->assertJsonPath('data.registered', true);
 
-    expect($user->fresh()->fcm_token)->toBe('fcm-device-token-123');
+    expect($user->fresh()->fcm_token)->toBe('fcm-device-token-123')
+        ->and($user->fresh()->expo_push_token)->toBeNull();
 });
 
 it('keeps Expo token registration compatible without token_type', function () {
@@ -76,4 +78,21 @@ it('accepts an FCM token payload using the named token field', function () {
         ->assertJsonPath('data.registered', true);
 
     expect($user->fresh()->fcm_token)->toBe('fcm-token-789');
+});
+
+it('clears registered push tokens when the mobile user logs out', function () {
+    $plainToken = Str::random(60);
+    $user = User::factory()->create([
+        'role' => 'user',
+        'api_token' => hash('sha256', $plainToken),
+        'fcm_token' => 'fcm-device-token-logout',
+        'expo_push_token' => 'ExponentPushToken[logout-token]',
+    ]);
+
+    $this->withHeader('Authorization', 'Bearer '.$plainToken)
+        ->postJson('/api/mobile/v1/auth/logout')
+        ->assertOk();
+
+    expect($user->fresh()->fcm_token)->toBeNull()
+        ->and($user->fresh()->expo_push_token)->toBeNull();
 });
