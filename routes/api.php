@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Route;
 
 Route::prefix('mobile/v1')->group(function (): void {
     Route::post('/auth/login', [MobileAuthController::class, 'login']);
+    Route::post('/auth/check-identity', [MobileAuthController::class, 'checkIdentity'])->middleware('throttle:6,1,mobile-identity');
 
     Route::middleware(['auth.mobile'])->group(function (): void {
         Route::post('/auth/logout', [MobileAuthController::class, 'logout']);

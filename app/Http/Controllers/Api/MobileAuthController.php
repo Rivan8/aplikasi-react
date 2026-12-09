@@ -11,6 +11,20 @@ use Illuminate\Support\Str;
 
 class MobileAuthController extends Controller
 {
+    public function checkIdentity(Request $request)
+    {
+        $validated = $request->validate(['login' => ['required', 'string', 'max:254']]);
+        $identity = trim($validated['login']);
+        $column = str_contains($identity, '@') ? 'email' : 'phone';
+        $request->validate(['login' => $column === 'email'
+            ? ['email:rfc']
+            : ['regex:/^\+?[0-9][0-9 ()-]{4,28}[0-9]$/']]);
+
+        return response()->json([
+            'data' => ['exists' => User::where($column, $identity)->exists()],
+        ])->header('Cache-Control', 'no-store');
+    }
+
     public function login(Request $request)
     {
         $validated = $request->validate([

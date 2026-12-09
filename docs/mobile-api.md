@@ -30,6 +30,8 @@ Endpoint berikut adalah target kontrak. Tambahkan route/controller/request test 
 
 ### Auth
 
+`POST /api/mobile/v1/auth/check-identity` — **READY**. Kirim `{"login":"nama@example.com"}` atau nomor HP saat kolom selesai diisi. Respons 200 berisi `{"data":{"exists":true}}` atau `false` berdasarkan kecocokan email/telepon di tabel pengguna. Format tidak valid menghasilkan 422. Batas 6 permintaan per menit per IP menghasilkan 429 jika terlampaui.
+
 `POST /api/mobile/v1/auth/login`
 
 Request:
