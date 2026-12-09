@@ -30,6 +30,36 @@ use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 
+Route::get('/.well-known/assetlinks.json', function () {
+    $fingerprints = array_map('trim', explode(',', (string) config('services.app_links.android_sha256')));
+    foreach ($fingerprints as $fingerprint) {
+        abort_unless(preg_match('/^(?:[A-F0-9]{2}:){31}[A-F0-9]{2}$/iD', $fingerprint), 404);
+    }
+
+    return response()->json([[
+        'relation' => ['delegate_permission/common.handle_all_urls'],
+        'target' => [
+            'namespace' => 'android_app',
+            'package_name' => 'com.elshaddai.escpcs',
+            'sha256_cert_fingerprints' => array_map('strtoupper', $fingerprints),
+        ],
+    ]]);
+});
+
+Route::get('/.well-known/apple-app-site-association', function () {
+    $appId = (string) config('services.app_links.apple_app_id');
+    abort_unless(preg_match('/^[A-Z0-9]{10}\.com\.elshaddai\.escpcs$/D', $appId), 404);
+
+    return response()->json([
+        'applinks' => [
+            'details' => [[
+                'appIDs' => [$appId],
+                'components' => [['/' => '/my/events/*']],
+            ]],
+        ],
+    ]);
+});
+
 Route::inertia('/', 'welcome')->name('home');
 
 Route::middleware(['auth', 'verified'])->group(function () {

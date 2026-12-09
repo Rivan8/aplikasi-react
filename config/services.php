@@ -50,6 +50,11 @@ return [
         'nik_length' => env('MYESC_NIK_LENGTH', 16),
     ],
 
+    'app_links' => [
+        'android_sha256' => env('APP_LINKS_ANDROID_SHA256'),
+        'apple_app_id' => env('APP_LINKS_APPLE_APP_ID'),
+    ],
+
     'firebase' => [
         'project_id' => env('FIREBASE_PROJECT_ID'),
         'credentials' => env('FIREBASE_CREDENTIALS'),
