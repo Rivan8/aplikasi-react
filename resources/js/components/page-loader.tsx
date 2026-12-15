@@ -58,7 +58,7 @@ export default function PageLoader() {
             const visit = event.detail.visit;
 
             // Lewati prefetch dan partial reload (pencarian/filter) agar tidak berkedip
-            if (visit.prefetch || visit.showProgress === false || visit.only.length > 0) {
+            if (visit.viewTransition || visit.prefetch || visit.showProgress === false || visit.only.length > 0) {
                 return;
             }
 

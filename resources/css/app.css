@@ -182,3 +182,43 @@
         animation-duration: 2.6s;
     }
 }
+
+/* Keep the shared artwork and title above the incoming login panel. */
+::view-transition-group(esc-title),
+::view-transition-group(esc-orbit),
+::view-transition-group(esc-login-form) {
+    animation-duration: 800ms;
+    animation-timing-function: cubic-bezier(.22, .75, .2, 1);
+}
+
+::view-transition-group(esc-orbit),
+::view-transition-group(esc-title) {
+    z-index: 1;
+}
+
+::view-transition-old(esc-orbit) {
+    animation: none;
+    opacity: 0;
+}
+
+::view-transition-new(esc-orbit) {
+    animation: none;
+    mix-blend-mode: normal;
+}
+
+::view-transition-new(esc-login-form) {
+    animation: esc-form-arrive 800ms cubic-bezier(.22, .75, .2, 1) both;
+}
+
+@keyframes esc-form-arrive {
+    from { opacity: 0; transform: translateX(35%); }
+    to { opacity: 1; transform: translateX(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    ::view-transition-group(*),
+    ::view-transition-old(*),
+    ::view-transition-new(*) {
+        animation-duration: 1ms !important;
+    }
+}
