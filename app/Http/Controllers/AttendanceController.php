@@ -831,9 +831,26 @@ class AttendanceController extends Controller
     }
 
     // Mode 1: Jemaat buka page scan di HP mereka
-    public function showUserScan()
+    public function showUserScan(Request $request)
     {
-        return Inertia::render('my/scan/index');
+        return Inertia::render('my/scan/index', [
+            'member_qr' => fn () => $this->memberQr($request),
+        ]);
+    }
+
+    private function memberQr(Request $request): ?string
+    {
+        $id = (string) $request->user()->member_id;
+        if ($id === '') {
+            return null;
+        }
+
+        $member = $this->memberApi->findById($id);
+        $noaj = trim((string) ($member['noaj'] ?? ''));
+
+        return (string) ($member['idjemaat'] ?? '') === $id && $noaj !== ''
+            ? $id.'-'.$noaj
+            : null;
     }
 
     /**
@@ -1320,13 +1337,14 @@ class AttendanceController extends Controller
         ]);
     }
 
-    public function showEventScan(Event $event)
+    public function showEventScan(Request $request, Event $event)
     {
         $event->load('sessions');
 
         return Inertia::render('my/scan/index', [
             'event' => $event,
             'qr_value' => route('attendance.scan-event', $event),
+            'member_qr' => fn () => $this->memberQr($request),
         ]);
     }
 

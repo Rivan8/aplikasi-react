@@ -183,12 +183,18 @@
     }
 }
 
-/* Keep the shared artwork and title above the incoming login panel. */
+/* One motion curve keeps the title, orbit, and incoming panel in step. */
+:root {
+    --esc-login-duration: 1.6s;
+    --esc-login-easing: cubic-bezier(0.42, 0, 0.58, 1);
+}
+
+:root:has(#login-heading)::view-transition-group(root),
 ::view-transition-group(esc-title),
 ::view-transition-group(esc-orbit),
 ::view-transition-group(esc-login-form) {
-    animation-duration: 800ms;
-    animation-timing-function: cubic-bezier(.22, .75, .2, 1);
+    animation-duration: var(--esc-login-duration);
+    animation-timing-function: var(--esc-login-easing);
 }
 
 ::view-transition-group(esc-orbit),
@@ -207,7 +213,7 @@
 }
 
 ::view-transition-new(esc-login-form) {
-    animation: esc-form-arrive 800ms cubic-bezier(.22, .75, .2, 1) both;
+    animation: esc-form-arrive var(--esc-login-duration) var(--esc-login-easing) both;
 }
 
 @keyframes esc-form-arrive {

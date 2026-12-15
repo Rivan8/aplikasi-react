@@ -59,6 +59,16 @@ class MemberApiService
 
     public function findByScan(string $scan): ?array
     {
+        // Kartu digital memiliki pemisah eksplisit, termasuk bila nomor diawali nol.
+        if (preg_match('/^(\d+)-(\d+)$/D', trim($scan), $parts)) {
+            $member = $this->findById($parts[1]);
+            if ($member !== null) {
+                return (string) $member['idjemaat'] === $parts[1] && (string) $member['noaj'] === $parts[2]
+                    ? $member
+                    : null;
+            }
+        }
+
         foreach ($this->scanCandidates($scan) as $candidate) {
             $member = $this->resolveScanCandidate($candidate);
 
