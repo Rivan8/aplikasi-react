@@ -340,8 +340,8 @@ class MemberApiService
                 'limit' => $perPage,
             ]);
 
-            if (! $response->successful() || (int) $response->json('status') !== 1) {
-                return ['data' => [], 'pagination' => []];
+            if (! $response->successful() || (int) $response->json('status') !== 1 || ! is_array($response->json('data'))) {
+                return ['data' => [], 'pagination' => [], 'unavailable' => true];
             }
 
             return [
@@ -353,11 +353,11 @@ class MemberApiService
                 'pagination' => $response->json('pagination', []),
             ];
         } catch (\Throwable) {
-            return ['data' => [], 'pagination' => []];
+            return ['data' => [], 'pagination' => [], 'unavailable' => true];
         }
     }
 
-    public function listAll(): array
+    public function listAll(bool $requireComplete = false): array
     {
         if (! config('services.myesc.enabled', true)) {
             return [];
@@ -379,6 +379,15 @@ class MemberApiService
 
         do {
             $result = $this->list($page, $perPage);
+            if ($result['unavailable'] ?? false) {
+                if ($requireComplete) {
+                    throw new \Illuminate\Http\Exceptions\HttpResponseException(
+                        response()->json(['message' => 'Data jemaat belum dapat diperiksa.'], 503)
+                    );
+                }
+
+                return $this->lastKnownMemberList();
+            }
 
             foreach ($result['data'] as $member) {
                 $members[(string) $member['idjemaat']] = $member;
@@ -391,7 +400,7 @@ class MemberApiService
             // Jangan simpan daftar kosong: sebelumnya kegagalan sesaat membuat
             // daftar jemaat kosong selama 10 menit, sehingga nama jemaat hilang
             // dari laporan dan pilihan member pada absensi manual.
-            return $this->lastKnownMemberList();
+            return $requireComplete ? [] : $this->lastKnownMemberList();
         }
 
         $members = array_values($members);

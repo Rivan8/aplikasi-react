@@ -18,7 +18,7 @@ class SettingsController extends Controller
         $canManageUserRoles = request()->user()->isSuperAdmin();
         $roleCatalog = Role::with('department')->orderBy('name')->get();
         $users = $canManageUserRoles
-            ? User::with(['categoryRoles.category', 'schedulingDepartments'])->orderBy('name')->get()
+            ? User::with(['categoryRoles.category', 'schedulingDepartments', 'customRoles:id,name,department_id'])->orderBy('name')->get()
             : collect();
 
         $users->each(function (User $user) use ($roleCatalog): void {
@@ -83,6 +83,7 @@ class SettingsController extends Controller
         }
 
         DB::transaction(function () use ($user, $role, $systemRole): void {
+            $user = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
             $user->update([
                 'role' => in_array($systemRole, User::ROLES, true)
                     ? $systemRole
@@ -90,9 +91,13 @@ class SettingsController extends Controller
                 'role_id' => $role->id,
             ]);
 
-            $user->schedulingDepartments()->sync(
-                $systemRole === null ? [$role->department_id] : [],
-            );
+            if ($systemRole === null) {
+                $user->customRoles()->syncWithoutDetaching([$role->id]);
+                $user->schedulingDepartments()->syncWithoutDetaching([$role->department_id]);
+            } else {
+                $user->customRoles()->detach();
+                $user->schedulingDepartments()->detach();
+            }
         });
 
         return back()->with('success', 'Role pengguna berhasil diperbarui.');
@@ -138,7 +143,17 @@ class SettingsController extends Controller
 
     public function removeDepartmentAccess(User $user, Department $department)
     {
-        $user->schedulingDepartments()->detach($department->id);
+        DB::transaction(function () use ($user, $department): void {
+            $user = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+            $roleIds = Role::whereNull('system_key')->where('department_id', $department->id)->pluck('id');
+            $user->customRoles()->detach($roleIds);
+            $user->schedulingDepartments()->detach($department->id);
+
+            if ($roleIds->contains($user->role_id)) {
+                $user->update(['role_id' => $user->customRoles()->orderBy('roles.id')->value('roles.id')
+                    ?? Role::where('system_key', $user->role)->value('id')]);
+            }
+        });
 
         return back()->with('success', 'Hak penjadwalan departemen berhasil dicabut.');
     }

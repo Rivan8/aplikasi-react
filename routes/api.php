@@ -7,6 +7,9 @@ use App\Http\Controllers\Api\MobileMessageController;
 use App\Http\Controllers\Api\MobileNotificationController;
 use Illuminate\Support\Facades\Route;
 
+Route::post('login/check-identity', [MobileAuthController::class, 'checkWebIdentity'])
+    ->middleware('throttle:6,1,web-identity');
+
 Route::prefix('mobile/v1')->group(function (): void {
     Route::post('/auth/login', [MobileAuthController::class, 'login']);
     Route::post('/auth/check-identity', [MobileAuthController::class, 'checkIdentity'])->middleware('throttle:6,1,mobile-identity');

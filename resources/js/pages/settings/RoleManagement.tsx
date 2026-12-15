@@ -55,6 +55,7 @@ interface User {
     email: string;
     role: string;
     access_role_id: number | null;
+    custom_roles: { id: number; name: string }[];
     categoryRoles?: CategoryRole[];
     scheduling_departments?: Department[];
 }
@@ -119,6 +120,7 @@ export default function RoleManagement({
     const {
         data: globalRoleData,
         setData: setGlobalRoleData,
+        patch: patchGlobalRole,
         processing: globalRoleProcessing,
         errors: globalRoleErrors,
     } = useForm({
@@ -217,15 +219,12 @@ export default function RoleManagement({
             return;
         }
 
-        router.patch(
+        patchGlobalRole(
             `/settings/users/${globalRoleData.user_id}/role`,
-            {
-                role_id: globalRoleData.role_id,
-            },
             {
                 preserveScroll: true,
                 onSuccess: () => {
-                    setGlobalRoleData({ user_id: '', role_id: '' });
+                    setGlobalRoleData('role_id', '');
                     toast.success('Role pengguna berhasil diperbarui.');
                 },
                 onError: (formErrors) => {
@@ -455,8 +454,8 @@ export default function RoleManagement({
                                         Hak Akses Global
                                     </CardTitle>
                                     <CardDescription>
-                                        Tetapkan satu role utama untuk akun
-                                        pengguna yang dipilih.
+                                        Tambahkan role kustom satu per satu untuk memberi akses ke beberapa departemen.
+                                        Memilih role bawaan akan menghapus seluruh role kustom dan akses departemen akun ini.
                                     </CardDescription>
                                 </div>
                             </div>
@@ -494,10 +493,7 @@ export default function RoleManagement({
                                     <Select
                                         value={globalRoleData.user_id}
                                         onValueChange={(userId) => {
-                                            setGlobalRoleData(
-                                                'user_id',
-                                                userId,
-                                            );
+                                            setGlobalRoleData({ user_id: userId, role_id: '' });
                                             setGlobalRoleSearch('');
                                         }}
                                     >
@@ -531,6 +527,12 @@ export default function RoleManagement({
                                             )}
                                         </SelectContent>
                                     </Select>
+                                    {globalRoleData.user_id && (
+                                        <p className="text-sm text-muted-foreground">
+                                            Role kustom aktif: {users.find((user) => String(user.id) === globalRoleData.user_id)
+                                                ?.custom_roles.map((role) => role.name).join(', ') || 'Belum ada'}
+                                        </p>
+                                    )}
                                     {globalRoleErrors.user_id && (
                                         <p className="text-xs text-destructive">
                                             {globalRoleErrors.user_id}

@@ -340,8 +340,8 @@ class EventController extends Controller
     public function scheduling(MemberApiService $memberApi)
     {
         $user = request()->user();
-        $departmentIds = $user->schedulingDepartments()
-            ->pluck('departments.id')
+        $departments = $user->schedulingDepartments()->pluck('departments.name', 'departments.id');
+        $departmentIds = $departments->keys()
             ->map(fn ($id) => (int) $id)
             ->all();
 
@@ -350,7 +350,8 @@ class EventController extends Controller
         $externalMembers = $memberApi->listAll();
         $membersById = collect($externalMembers)
             ->keyBy(fn (array $member) => (string) $member['idjemaat']);
-        $events = Event::with('volunteers')
+        $events = Event::with(['volunteers' => fn ($query) => $query
+            ->when(! $user->isAdmin(), fn ($query) => $query->whereIn('role_category', $departments->values()))])
             ->orderByDesc('date')
             ->orderByDesc('time')
             ->get();
@@ -364,6 +365,8 @@ class EventController extends Controller
         return Inertia::render('event-scheduling/index', [
             'events' => $events,
             'categories' => Category::with([
+                'roles' => fn ($query) => $query
+                    ->when(! $user->isAdmin(), fn ($query) => $query->whereIn('department_id', $departmentIds)),
                 'roles.department' => fn ($query) => $query->orderBy('sort_order')->orderBy('name'),
             ])->get(),
             'external_members' => collect($externalMembers)->map(fn (array $member) => [

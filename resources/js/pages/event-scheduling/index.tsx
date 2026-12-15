@@ -12,7 +12,7 @@ import {
     Users,
     X,
 } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
     Avatar,
@@ -220,37 +220,58 @@ export default function EventScheduling({
         () => new Set(authorized_department_ids),
         [authorized_department_ids],
     );
+    const [now, setNow] = useState(Date.now);
+    const eventTimes = useMemo(
+        () => events.map((event) => ({
+            event,
+            // Event dates and times are stored in Asia/Jakarta (UTC+07:00).
+            start: event.date && event.time
+                ? Date.parse(`${event.date.slice(0, 10)}T${event.time}+07:00`)
+                : NaN,
+        })),
+        [events],
+    );
+    const cutoff = now - 24 * 60 * 60 * 1000;
     const visibleEvents = useMemo(() => {
         const query = eventSearch.trim().toLocaleLowerCase();
 
-        return events.filter(
-            (event) =>
-                !query ||
-                event.title.toLocaleLowerCase().includes(query) ||
-                event.category.toLocaleLowerCase().includes(query),
+        return eventTimes.filter(({ event, start }) =>
+            !(start < cutoff) &&
+            (event.title.toLocaleLowerCase().includes(query) ||
+                event.category.toLocaleLowerCase().includes(query)),
         );
-    }, [eventSearch, events]);
-    const todayString = new Date().toLocaleDateString('en-CA');
-    const upcomingEvents = useMemo(
-        () =>
-            visibleEvents
-                .filter(
-                    (event) =>
-                        !event.date || event.date.slice(0, 10) >= todayString,
-                )
-                .sort((a, b) => (a.date ?? '').localeCompare(b.date ?? '')),
-        [visibleEvents, todayString],
-    );
-    const pastEvents = useMemo(
-        () =>
-            visibleEvents
-                .filter(
-                    (event) =>
-                        !!event.date && event.date.slice(0, 10) < todayString,
-                )
-                .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? '')),
-        [visibleEvents, todayString],
-    );
+    }, [cutoff, eventSearch, eventTimes]);
+
+    const upcomingEvents = visibleEvents
+        .filter(({ start }) => !Number.isFinite(start) || start >= now)
+        .sort((a, b) => a.start - b.start)
+        .map(({ event }) => event);
+    const pastEvents = visibleEvents
+        .filter(({ start }) => start < now)
+        .sort((a, b) => b.start - a.start)
+        .map(({ event }) => event);
+
+    useEffect(() => {
+        // Refresh the list when an event starts or leaves the 24-hour window.
+        let nextChange = Infinity;
+
+        for (const { start } of eventTimes) {
+            if (start >= now) {
+                nextChange = Math.min(nextChange, start + 1);
+            } else if (start >= cutoff) {
+                nextChange = Math.min(nextChange, start + 24 * 60 * 60 * 1000 + 1);
+            }
+        }
+
+        if (Number.isFinite(nextChange)) {
+            const timer = window.setTimeout(
+                () => setNow(Date.now()),
+                Math.min(nextChange - Date.now(), 2_147_483_647),
+            );
+
+            return () => window.clearTimeout(timer);
+        }
+    }, [cutoff, eventTimes, now]);
     const selectedEvent = events.find((event) => event.id === selectedEventId);
     const selectedCategory = categories.find(
         (category) => category.name === selectedEvent?.category,
@@ -797,7 +818,7 @@ export default function EventScheduling({
                         </div>
                     </div>
                 </CardHeader>
-                <CardContent className="grid gap-4 p-4 sm:p-6 lg:grid-cols-[minmax(0,0.8fr)_minmax(20rem,1.2fr)] lg:items-end">
+                <CardContent className="grid grid-cols-1 gap-4 p-4 sm:p-6 lg:grid-cols-[minmax(0,0.8fr)_minmax(20rem,1.2fr)] lg:items-end">
                     <div className="space-y-2">
                         <Label htmlFor="event-search">
                             Cari event berdasarkan nama atau kategori
@@ -817,16 +838,26 @@ export default function EventScheduling({
                             />
                         </div>
                     </div>
-                    <div className="space-y-2">
+                    <div className="min-w-0 space-y-2">
                         <Label htmlFor="event-select">Event</Label>
                         <Select
                             value={selectedEventId?.toString() ?? ''}
+                            onOpenChange={(open) => {
+                                if (open) {
+setNow(Date.now());
+}
+                            }}
                             onValueChange={selectEvent}
                         >
-                            <SelectTrigger id="event-select" className="h-11">
+                            <SelectTrigger id="event-select" className="h-11 w-full min-w-0 text-left [&_[data-slot=select-value]]:min-w-0 [&_[data-slot=select-value]>span]:truncate">
                                 <SelectValue placeholder="Pilih event untuk mulai menjadwalkan" />
                             </SelectTrigger>
-                            <SelectContent>
+                            <SelectContent
+                                align="start"
+                                avoidCollisions
+                                collisionPadding={12}
+                                className="w-(--radix-select-trigger-width) max-w-[calc(100vw-1.5rem)] [&_[role=option]]:whitespace-normal [&_[role=option]]:[overflow-wrap:anywhere]"
+                            >
                                 {upcomingEvents.length > 0 && (
                                     <SelectGroup>
                                         <SelectLabel className="text-[11px] font-bold tracking-[0.08em] uppercase">
@@ -916,7 +947,7 @@ export default function EventScheduling({
                                         {eventRoles.length} posisi terisi
                                     </Badge>
                                 </div>
-                                <h2 className="mt-3 text-2xl font-black tracking-tight">
+                                <h2 className="mt-3 text-2xl font-black tracking-tight [overflow-wrap:anywhere]">
                                     {selectedEvent.title}
                                 </h2>
                                 <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted-foreground">
@@ -990,8 +1021,8 @@ export default function EventScheduling({
                                     Belum ada posisi pelayanan
                                 </h3>
                                 <p className="mt-1 text-sm text-muted-foreground">
-                                    Belum ada role departemen yang diatur untuk
-                                    kategori {selectedCategory.name}.
+                                    Tidak ada posisi yang dapat Anda jadwalkan
+                                    untuk kategori {selectedCategory.name}.
                                 </p>
                             </CardContent>
                         </Card>
@@ -1737,8 +1768,7 @@ export default function EventScheduling({
                             <p className="text-sm text-muted-foreground">
                                 {scheduledCount} posisi terisi dari{' '}
                                 {eventRoles.length}, {attendedCount} kehadiran
-                                dikonfirmasi. Bagian tanpa izin hanya dapat
-                                dilihat.
+                                dikonfirmasi.
                             </p>
                             <Button
                                 type="submit"
@@ -1763,7 +1793,7 @@ export default function EventScheduling({
                             }
                         }}
                     >
-                        <DialogContent className="max-w-2xl overflow-hidden rounded-[28px] p-0">
+                        <DialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-[28px] p-0 [overflow-wrap:anywhere]">
                             <DialogHeader className="border-b border-border/40 bg-gradient-to-br from-primary/10 via-background to-background p-6">
                                 <DialogTitle className="text-xl font-black tracking-tight">
                                     Salin Jadwal dari Event Lain

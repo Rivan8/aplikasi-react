@@ -88,6 +88,11 @@ class User extends Authenticatable
         return $this->belongsToMany(CategoryRole::class, 'user_category_roles');
     }
 
+    public function customRoles()
+    {
+        return $this->belongsToMany(Role::class, 'user_custom_roles');
+    }
+
     public function schedulingDepartments()
     {
         return $this->belongsToMany(Department::class, 'user_department_accesses');

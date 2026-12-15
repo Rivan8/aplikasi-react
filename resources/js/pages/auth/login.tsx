@@ -1,9 +1,12 @@
 import { Form, Head, Link } from '@inertiajs/react';
 import {
     CalendarCheck,
+    CircleCheck,
+    CircleX,
     QrCode,
     Users,
 } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import AppLogoIcon from '@/components/app-logo-icon';
 import InputError from '@/components/input-error';
 import PasswordInput from '@/components/password-input';
@@ -39,6 +42,85 @@ const highlights = [
         description: 'Absensi cepat via scan QR code atau kartu jemaat.',
     },
 ];
+
+function LoginIdentityInput() {
+    const [value, setValue] = useState('');
+    const [result, setResult] = useState<{ identity: string; exists: boolean | null } | null>(null);
+    const identity = value.trim();
+
+    useEffect(() => {
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identity) && !/^\+?[0-9][0-9 ()-]{4,28}[0-9]$/.test(identity)) {
+            return;
+        }
+
+        const controller = new AbortController();
+        const timer = window.setTimeout(async () => {
+            try {
+                const response = await fetch('/api/login/check-identity', {
+                    method: 'POST',
+                    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ login: identity }),
+                    signal: controller.signal,
+                });
+                const data = response.ok ? (await response.json()).data : null;
+
+                if (!controller.signal.aborted) {
+                    setResult({ identity, exists: typeof data?.exists === 'boolean' ? data.exists : null });
+                }
+            } catch {
+                if (!controller.signal.aborted) {
+                    setResult({ identity, exists: null });
+                }
+            }
+        }, 700);
+
+        return () => {
+            window.clearTimeout(timer);
+            controller.abort();
+        };
+    }, [identity]);
+
+    const current = result?.identity === identity ? result : null;
+    const message = current
+        ? current.exists === null ? 'Pengecekan belum tersedia. Anda tetap dapat mencoba masuk.'
+            : current.exists ? 'Akun ditemukan.' : 'Email atau nomor HP belum ditemukan.'
+        : '';
+
+    return (
+        <>
+            <div className="relative">
+                <Input
+                    id="login"
+                    type="text"
+                    name="login"
+                    required
+                    autoFocus
+                    tabIndex={1}
+                    autoComplete="username"
+                    placeholder="nama@email.com atau 0812..."
+                    className="h-11 pr-11"
+                    value={value}
+                    onChange={(event) => {
+                        setValue(event.target.value);
+
+                        if (event.target.value.trim() !== identity) {
+                            setResult(null);
+                        }
+                    }}
+                    aria-describedby="login-identity-status"
+                />
+                {current && current.exists !== null && (
+                    <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-3 flex items-center">
+                        {current.exists
+                            ? <CircleCheck className="size-5 text-emerald-600" />
+                            : <CircleX className="size-5 text-destructive" />}
+                    </span>
+                )}
+            </div>
+            <p id="login-identity-status" role="status" className="text-xs text-muted-foreground empty:hidden">{message}</p>
+        </>
+    );
+}
 
 export default function Login({
     status,
@@ -152,7 +234,7 @@ export default function Login({
                                 Selamat Datang 👋
                             </h1>
                             <p className="mt-2 text-sm text-muted-foreground">
-                                Masukkan email dan password untuk melanjutkan ke dashboard.
+                                Masukkan email atau nomor HP dan password untuk melanjutkan ke dashboard.
                             </p>
                         </div>
 
@@ -174,17 +256,7 @@ export default function Login({
                                     <div className="space-y-5">
                                         <div className="space-y-2">
                                             <Label htmlFor="login">Email atau nomor HP</Label>
-                                            <Input
-                                                id="login"
-                                                type="text"
-                                                name="login"
-                                                required
-                                                autoFocus
-                                                tabIndex={1}
-                                                autoComplete="username"
-                                                placeholder="nama@email.com atau 0812..."
-                                                className="h-11"
-                                            />
+                                            <LoginIdentityInput />
                                             <InputError message={errors.login || errors.email} />
                                         </div>
 

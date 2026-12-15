@@ -33,7 +33,7 @@ Catatan:
 Halaman ini sebenarnya mengelola **empat mekanisme berbeda**, bukan satu jenis izin tunggal:
 
 1. **Katalog Role** — daftar role yang bisa diberikan ke pengguna.
-2. **Hak Akses Global** — satu role utama per akun (`users.role` + `users.role_id`).
+2. **Hak Akses Global** — satu role sistem dan sejumlah role kustom per akun (`user_custom_roles`).
 3. **Penugasan Role Kategori** — role pelayanan per kategori event (`user_category_roles`).
 4. **Hak Penjadwalan Departemen** — akses mengelola jadwal event untuk departemen tertentu (`user_department_accesses`).
 
@@ -62,8 +62,8 @@ Membuat dan meninjau role yang nantinya dapat dipilih pada **Hak Akses Global**.
 Role kustom **tidak** menambah halaman atau menu apa pun dengan sendirinya. Efeknya baru muncul saat diberikan melalui **Hak Akses Global**:
 
 - `users.role` tetap diset `user`.
-- `users.role_id` diisi ID role kustom.
-- Hak penjadwalan departemen pengguna **disinkronkan hanya ke departemen role tersebut** (akses departemen lain diganti, bukan ditambah).
+- `users.role_id` menyimpan role terakhir yang ditetapkan untuk kompatibilitas. Semua role kustom aktif tersimpan di `user_custom_roles`.
+- Setiap role kustom menambahkan akses penjadwalan departemennya. Misalnya, penetapan Visual lalu Prayer memberikan akses ke kedua departemen.
 - Bila role kustom belum dikaitkan ke departemen, role tersebut **tidak bisa diberikan** ke pengguna.
 
 ### Batasan
@@ -78,7 +78,7 @@ Role kustom **tidak** menambah halaman atau menu apa pun dengan sendirinya. Efek
 
 ### Fungsi
 
-Menetapkan **satu role utama** untuk akun pengguna yang dipilih.
+Menetapkan role sistem atau menambahkan role kustom ke akun pengguna yang dipilih.
 
 ### Aksi yang tersedia
 
@@ -93,7 +93,7 @@ Menetapkan **satu role utama** untuk akun pengguna yang dipilih.
 | Super Admin (`superadmin`) | `superadmin` | ID role | Dikosongkan |
 | Admin (`admin`) | `admin` | ID role | Dikosongkan |
 | User (`user`) | `user` | ID role | Dikosongkan |
-| Role kustom | `user` | ID role kustom | **Diganti** menjadi hanya departemen role kustom tersebut |
+| Role kustom | `user` | ID role kustom | Departemen role ditambahkan ke akses yang sudah ada |
 
 Karena role kustom memetakan `users.role` ke `user`, pengguna tersebut tetap bisa diberi akses departemen tambahan lewat bagian **Hak Penjadwalan Departemen**.
 
@@ -172,8 +172,8 @@ Memberi pengguna biasa kemampuan mengelola **penjadwalan volunteer** pada event,
 
 - Hanya akun ber-role `user` yang bisa menerima akses ini. Admin/Super Admin tidak perlu karena sudah punya akses penuh.
 - Akses berlaku per departemen; beberapa departemen bisa diberikan sekaligus.
-- Mencabut akses departemen **tidak mengubah** `users.role` atau `role_id`.
-- Menetapkan role kustom lewat **Hak Akses Global** akan **mengganti** seluruh akses departemen yang ada dengan departemen role kustom tersebut.
+- Mencabut akses departemen juga mencabut role kustom untuk departemen tersebut. Role kustom dan izin departemen lain tetap aktif.
+- Role bawaan (User, Admin, atau Super Admin) mengosongkan role kustom serta daftar akses departemen.
 - Penetapan role sistem (Super Admin/Admin/User) lewat **Hak Akses Global** akan **mengosongkan** seluruh akses departemen pengguna.
 
 ---

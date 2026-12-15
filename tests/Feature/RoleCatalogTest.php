@@ -76,7 +76,7 @@ it('assigns a department-linked catalog role and scopes that users scheduling ac
 
     expect($user->fresh()->role)->toBe(User::ROLE_USER)
         ->and($user->fresh()->role_id)->toBe($role->id)
-        ->and($user->fresh()->schedulingDepartments->modelKeys())->toBe([$department->id]);
+        ->and($user->fresh()->schedulingDepartments->modelKeys())->toEqualCanonicalizing([$otherDepartment->id, $department->id]);
 });
 
 it('rejects assigning an unlinked custom role to a user', function () {
@@ -89,4 +89,58 @@ it('rejects assigning an unlinked custom role to a user', function () {
         ->assertSessionHasErrors('role');
 
     expect($user->fresh()->schedulingDepartments)->toBeEmpty();
+});
+
+it('accumulates custom roles and removes only the revoked department', function () {
+    $admin = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN]);
+    $user = User::factory()->create(['role' => User::ROLE_USER]);
+    $category = \App\Models\Category::create(['name' => 'Multi-role '.uniqid()]);
+    $roles = collect();
+    foreach (['Visual', 'Prayer', 'Music', 'Kids'] as $position) {
+        $department = Department::create(['name' => $position.' '.uniqid()]);
+        \App\Models\CategoryRole::create([
+            'category_id' => $category->id,
+            'department_id' => $department->id,
+            'role_name' => $position,
+        ]);
+        if ($position !== 'Kids') {
+            $role = Role::create(['name' => $department->name, 'department_id' => $department->id]);
+            $roles->push($role);
+            $this->actingAs($admin)->patch(route('settings.users.role', $user), ['role_id' => $role->id])
+                ->assertSessionHasNoErrors();
+        }
+    }
+
+    $this->actingAs($admin)->patch(route('settings.users.role', $user), ['role_id' => $roles->last()->id])
+        ->assertSessionHasNoErrors();
+
+    expect($user->fresh()->customRoles->modelKeys())->toEqualCanonicalizing($roles->pluck('id')->all());
+    $memberApi = $this->mock(\App\Services\MemberApiService::class);
+    $memberApi->shouldReceive('listAll')->once()->andReturn([]);
+    $memberApi->shouldReceive('findById')->andReturn(null);
+    $this->actingAs($user->fresh())->get(route('event-scheduling.index'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('auth.user.show_mobile_scheduling_shortcut', true)
+            ->where('categories', fn ($items) => collect(collect($items)->firstWhere('id', $category->id)['roles'])
+                ->pluck('role_name')->sort()->values()->all() === ['Music', 'Prayer', 'Visual']));
+
+    $event = \App\Models\Event::create([
+        'title' => 'Multi-department service', 'date' => '2026-12-15', 'time' => '10:00',
+        'location' => 'Hall', 'address' => 'Hall', 'category' => $category->name, 'expected' => 3,
+    ]);
+    $assignments = $category->roles()->with('department')->get()->map(fn ($position) => [
+        'member_id' => 'test-multi-role', 'role_name' => $position->role_name, 'role_category' => $position->department->name,
+    ]);
+    $this->post(route('events.volunteers.update', $event), ['volunteers' => $assignments->toJson()])
+        ->assertSessionHasErrors('volunteers');
+    $this->post(route('events.volunteers.update', $event), [
+        'volunteers' => $assignments->where('role_name', '!=', 'Kids')->values()->toJson(),
+    ])->assertSessionHasNoErrors();
+    expect($event->volunteers()->pluck('role_name')->all())->toEqualCanonicalizing(['Visual', 'Prayer', 'Music']);
+
+    $this->actingAs($admin)->delete(route('settings.department-access.remove', [$user, $roles->last()->department_id]))
+        ->assertSessionHasNoErrors();
+
+    expect($user->fresh()->customRoles->modelKeys())->toEqualCanonicalizing($roles->take(2)->pluck('id')->all())
+        ->and($user->fresh()->schedulingDepartments->modelKeys())->toEqualCanonicalizing($roles->take(2)->pluck('department_id')->all());
 });

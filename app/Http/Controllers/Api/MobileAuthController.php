@@ -13,6 +13,16 @@ class MobileAuthController extends Controller
 {
     public function checkIdentity(Request $request)
     {
+        return $this->identityResult($request, includeMembers: false);
+    }
+
+    public function checkWebIdentity(Request $request)
+    {
+        return $this->identityResult($request, includeMembers: true);
+    }
+
+    private function identityResult(Request $request, bool $includeMembers)
+    {
         $validated = $request->validate(['login' => ['required', 'string', 'max:254']]);
         $identity = trim($validated['login']);
         $column = str_contains($identity, '@') ? 'email' : 'phone';
@@ -20,8 +30,28 @@ class MobileAuthController extends Controller
             ? ['email:rfc']
             : ['regex:/^\+?[0-9][0-9 ()-]{4,28}[0-9]$/']]);
 
+        $query = User::where($column, $identity);
+        if ($includeMembers && $column === 'phone') {
+            $query->orWhere('phone', preg_replace('/\D+/', '', $identity));
+        }
+
+        $exists = $query->exists();
+        if ($includeMembers && ! $exists) {
+            $normalize = $column === 'email'
+                ? fn (string $value) => mb_strtolower(trim($value))
+                : fn (string $value) => preg_replace('/\D+/', '', $value);
+            $needle = $normalize($identity);
+
+            foreach (app(MemberApiService::class)->listAll(requireComplete: true) as $member) {
+                if ($normalize((string) ($member[$column] ?? '')) === $needle) {
+                    $exists = true;
+                    break;
+                }
+            }
+        }
+
         return response()->json([
-            'data' => ['exists' => User::where($column, $identity)->exists()],
+            'data' => ['exists' => $exists],
         ])->header('Cache-Control', 'no-store');
     }
 

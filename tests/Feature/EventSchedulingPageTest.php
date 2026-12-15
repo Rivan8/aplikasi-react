@@ -113,3 +113,50 @@ it('allows an admin to save event assignments from the dedicated scheduler', fun
         ->where('role_name', 'Worship Leader')
         ->exists())->toBeTrue();
 });
+
+it('only sends positions and assignments from the schedulers departments', function () {
+    $user = User::factory()->create(['role' => User::ROLE_USER]);
+    $category = Category::create(['name' => 'Scoped scheduling '.uniqid()]);
+    $event = Event::create([
+        'title' => 'Scoped schedule',
+        'date' => '2026-12-15',
+        'time' => '09:00',
+        'location' => 'Hall',
+        'address' => 'Hall',
+        'category' => $category->name,
+        'expected' => 2,
+    ]);
+
+    foreach (['Visual', 'Music'] as $position) {
+        $department = Department::create(['name' => $position.' '.uniqid()]);
+        CategoryRole::create([
+            'category_id' => $category->id,
+            'department_id' => $department->id,
+            'role_name' => $position,
+        ]);
+        $event->volunteers()->create([
+            'member_id' => '101',
+            'role_category' => $department->name,
+            'role_name' => $position,
+        ]);
+
+        if ($position === 'Visual') {
+            $user->schedulingDepartments()->attach($department->id);
+            $role = \App\Models\Role::create(['name' => $department->name, 'department_id' => $department->id]);
+            $user->customRoles()->attach($role->id);
+            $user->update(['role_id' => $role->id]);
+        }
+    }
+
+    $this->mock(MemberApiService::class)->shouldReceive('listAll')->once()->andReturn([]);
+
+    $this->actingAs($user)->get(route('event-scheduling.index'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('auth.user.show_mobile_scheduling_shortcut', true)
+            ->where('categories', fn ($items) => collect(collect($items)->firstWhere('id', $category->id)['roles'])
+                ->pluck('role_name')->all() === ['Visual'])
+            ->where('events', fn ($items) => collect(collect($items)->firstWhere('id', $event->id)['volunteers'])
+                ->pluck('role_name')->all() === ['Visual'])
+        );
+});

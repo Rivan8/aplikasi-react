@@ -70,6 +70,8 @@ class HandleInertiaRequests extends Middleware
                 ->count();
         }
 
+        $canSchedule = $user && ($user->isAdmin() || $user->schedulingDepartments()->exists());
+
         return [
             ...parent::share($request),
             'name' => config('app.name'),
@@ -77,7 +79,9 @@ class HandleInertiaRequests extends Middleware
                 'user' => $user ? [
                     ...$user->toArray(),
                     'avatar' => $avatar,
-                    'can_manage_event_scheduling' => $user->isAdmin() || $user->schedulingDepartments()->exists(),
+                    'can_manage_event_scheduling' => $canSchedule,
+                    'show_mobile_scheduling_shortcut' => $canSchedule && ($user->isAdmin()
+                        || $user->customRoles()->exists()),
                 ] : null,
             ],
             'notifications' => [
