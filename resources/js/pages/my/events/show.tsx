@@ -12,6 +12,7 @@ import {
     Users,
     XCircle,
 } from 'lucide-react';
+import ScheduleResponse from '@/components/schedule-response';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -371,6 +372,12 @@ export default function MyEventShow({
                                                 <StatusIcon className="h-3.5 w-3.5" />
                                                 {statusLabel}
                                             </Badge>
+                                            {!accepted && !declined && (
+                                                <ScheduleResponse
+                                                    id={assignment.id}
+                                                    role={assignment.role_name}
+                                                />
+                                            )}
                                         </div>
                                     );
                                 },
@@ -422,7 +429,7 @@ export default function MyEventShow({
                                                         </time>
                                                     )}
                                                 </div>
-                                                <p className="mt-1.5 whitespace-pre-wrap text-sm text-muted-foreground">
+                                                <p className="mt-1.5 text-sm whitespace-pre-wrap text-muted-foreground">
                                                     {message.body}
                                                 </p>
                                                 {message.attachment_path &&

@@ -15,6 +15,7 @@ class EventVolunteer extends Model
 
     protected $fillable = [
         'event_id',
+        'replaces_id',
         'role_category',
         'role_name',
         'member_id',
@@ -30,6 +31,21 @@ class EventVolunteer extends Model
         'attendance_confirmed' => 'boolean',
         'attendance_confirmed_at' => 'datetime',
     ];
+
+    public function acceptSchedule(): void
+    {
+        $updated = static::whereKey($this->id)
+            ->where('member_id', $this->member_id)
+            ->where(fn ($query) => $query->whereNull('response_status')
+                ->orWhereNotIn('response_status', ['declined', 'rejected']))
+            ->update(['response_status' => 'accepted', 'response_reason' => null, 'responded_at' => now()]);
+
+        if (! $updated && $this->fresh()?->response_status !== 'accepted') {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'assignment' => 'Jadwal ini sudah berubah. Muat ulang jadwal.',
+            ]);
+        }
+    }
 
     public function event()
     {

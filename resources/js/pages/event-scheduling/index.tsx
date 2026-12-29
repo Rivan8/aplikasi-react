@@ -14,11 +14,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import {
-    Avatar,
-    AvatarFallback,
-    AvatarImage,
-} from '@/components/ui/avatar';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -83,7 +79,8 @@ interface Volunteer {
     member_id: string | number;
     role_category: string;
     role_name: string;
-    response_status?: ResponseStatus | null;
+    response_status?: ResponseStatus | 'rejected' | null;
+    replaces_id?: number | null;
     response_reason?: string | null;
     attendance_confirmed?: boolean | null;
     attendance_confirmed_at?: string | null;
@@ -146,23 +143,40 @@ function matchVolunteersToRoles(event: Event, roles: CategoryRole[]) {
     const assignments: Record<number, string> = {};
     const attendanceStates: Record<number, boolean> = {};
 
-    event.volunteers.forEach((volunteer) => {
-        const matchingRole = roles.find(
-            (role) =>
-                !usedRoleIds.has(role.id) &&
-                role.department.name === volunteer.role_category &&
-                role.role_name === volunteer.role_name,
-        );
+    const history: Record<number, Volunteer[]> = {};
+    const slots = new Map<number, CategoryRole>();
+
+    // A replacement inherits the original slot, even when two slots share a name.
+    for (const volunteer of [...event.volunteers].sort((a, b) => a.id - b.id)) {
+        const matchingRole =
+            slots.get(volunteer.replaces_id ?? 0) ??
+            roles.find(
+                (role) =>
+                    !usedRoleIds.has(role.id) &&
+                    role.department.name === volunteer.role_category &&
+                    role.role_name === volunteer.role_name,
+            );
 
         if (matchingRole) {
             usedRoleIds.add(matchingRole.id);
+            slots.set(volunteer.id, matchingRole);
+
+            if (
+                ['declined', 'rejected'].includes(
+                    volunteer.response_status ?? '',
+                )
+            ) {
+                (history[matchingRole.id] ??= []).push(volunteer);
+                continue;
+            }
+
             assignments[matchingRole.id] = String(volunteer.member_id);
             attendanceStates[matchingRole.id] =
                 volunteer.attendance_confirmed === true;
         }
-    });
+    }
 
-    return { assignments, attendanceStates };
+    return { assignments, attendanceStates, history };
 }
 
 export default function EventScheduling({
@@ -222,23 +236,28 @@ export default function EventScheduling({
     );
     const [now, setNow] = useState(Date.now);
     const eventTimes = useMemo(
-        () => events.map((event) => ({
-            event,
-            // Event dates and times are stored in Asia/Jakarta (UTC+07:00).
-            start: event.date && event.time
-                ? Date.parse(`${event.date.slice(0, 10)}T${event.time}+07:00`)
-                : NaN,
-        })),
+        () =>
+            events.map((event) => ({
+                event,
+                // Event dates and times are stored in Asia/Jakarta (UTC+07:00).
+                start:
+                    event.date && event.time
+                        ? Date.parse(
+                              `${event.date.slice(0, 10)}T${event.time}+07:00`,
+                          )
+                        : NaN,
+            })),
         [events],
     );
     const cutoff = now - 24 * 60 * 60 * 1000;
     const visibleEvents = useMemo(() => {
         const query = eventSearch.trim().toLocaleLowerCase();
 
-        return eventTimes.filter(({ event, start }) =>
-            !(start < cutoff) &&
-            (event.title.toLocaleLowerCase().includes(query) ||
-                event.category.toLocaleLowerCase().includes(query)),
+        return eventTimes.filter(
+            ({ event, start }) =>
+                !(start < cutoff) &&
+                (event.title.toLocaleLowerCase().includes(query) ||
+                    event.category.toLocaleLowerCase().includes(query)),
         );
     }, [cutoff, eventSearch, eventTimes]);
 
@@ -259,7 +278,10 @@ export default function EventScheduling({
             if (start >= now) {
                 nextChange = Math.min(nextChange, start + 1);
             } else if (start >= cutoff) {
-                nextChange = Math.min(nextChange, start + 24 * 60 * 60 * 1000 + 1);
+                nextChange = Math.min(
+                    nextChange,
+                    start + 24 * 60 * 60 * 1000 + 1,
+                );
             }
         }
 
@@ -280,6 +302,71 @@ export default function EventScheduling({
         () => selectedCategory?.roles ?? [],
         [selectedCategory],
     );
+    const savedSchedule = useMemo(
+        () =>
+            selectedEvent
+                ? matchVolunteersToRoles(selectedEvent, eventRoles)
+                : null,
+        [selectedEvent, eventRoles],
+    );
+    const lastSavedSchedule = useRef(savedSchedule);
+    useEffect(() => {
+        const previous = lastSavedSchedule.current;
+        lastSavedSchedule.current = savedSchedule;
+
+        if (!previous || !savedSchedule) {
+            return;
+        }
+
+        // Refresh saved positions while keeping unsaved edits in other slots.
+        setAssignments((draft) => {
+            const next = { ...draft };
+
+            for (const role of eventRoles) {
+                if (draft[role.id] === previous.assignments[role.id]) {
+                    if (savedSchedule.assignments[role.id]) {
+                        next[role.id] = savedSchedule.assignments[role.id];
+                    } else {
+                        delete next[role.id];
+                    }
+                }
+            }
+
+            return next;
+        });
+        setAttendanceStates((draft) => {
+            const next = { ...draft };
+
+            for (const role of eventRoles) {
+                if (draft[role.id] === previous.attendanceStates[role.id]) {
+                    next[role.id] =
+                        savedSchedule.attendanceStates[role.id] ?? false;
+                }
+            }
+
+            return next;
+        });
+    }, [eventRoles, savedSchedule]);
+
+    useEffect(() => {
+        if (!selectedEventId || processing || activeRoleId !== null) {
+            return;
+        }
+
+        const refresh = () => {
+            if (document.visibilityState === 'visible') {
+                router.reload({ only: ['events'] });
+            }
+        };
+        const timer = window.setInterval(refresh, 30000);
+        window.addEventListener('focus', refresh);
+
+        return () => {
+            window.clearInterval(timer);
+            window.removeEventListener('focus', refresh);
+        };
+    }, [activeRoleId, processing, selectedEventId]);
+
     const departmentGroups = useMemo(() => {
         const groups = new Map<number, DepartmentGroup>();
 
@@ -394,9 +481,8 @@ export default function EventScheduling({
         if (event) {
             const matched = matchVolunteersToRoles(
                 event,
-                categories.find(
-                    (category) => category.name === event.category,
-                )?.roles ?? [],
+                categories.find((category) => category.name === event.category)
+                    ?.roles ?? [],
             );
 
             setAssignments(matched.assignments);
@@ -528,7 +614,6 @@ export default function EventScheduling({
             {
                 preserveScroll: true,
                 onSuccess: () => {
-                    setAcceptedRoles((current) => new Set(current).add(roleId));
                     setDirtyAcceptances((current) => {
                         const next = new Set(current);
 
@@ -742,6 +827,8 @@ export default function EventScheduling({
             )
             .map((role) => ({
                 member_id: assignments[role.id],
+                replaces_id:
+                    savedSchedule?.history[role.id]?.slice(-1)[0]?.id ?? null,
                 role_category: role.department.name,
                 role_name: role.role_name,
                 ...(dirtyAttendance.has(role.id)
@@ -761,8 +848,12 @@ export default function EventScheduling({
             {
                 preserveScroll: true,
                 onStart: () => setProcessing(true),
-                onSuccess: () =>
-                    toast.success('Penjadwalan event berhasil disimpan.'),
+                onSuccess: () => {
+                    setAcceptedRoles(new Set());
+                    setDirtyAcceptances(new Set());
+                    setDirtyAttendance(new Set());
+                    toast.success('Penjadwalan event berhasil disimpan.');
+                },
                 onError: (errors) => {
                     const message = Object.values(errors)[0];
                     toast.error(
@@ -844,25 +935,28 @@ export default function EventScheduling({
                             value={selectedEventId?.toString() ?? ''}
                             onOpenChange={(open) => {
                                 if (open) {
-setNow(Date.now());
-}
+                                    setNow(Date.now());
+                                }
                             }}
                             onValueChange={selectEvent}
                         >
-                            <SelectTrigger id="event-select" className="h-11 w-full min-w-0 text-left [&_[data-slot=select-value]]:min-w-0 [&_[data-slot=select-value]>span]:truncate">
+                            <SelectTrigger
+                                id="event-select"
+                                className="h-11 w-full min-w-0 text-left [&_[data-slot=select-value]]:min-w-0 [&_[data-slot=select-value]>span]:truncate"
+                            >
                                 <SelectValue placeholder="Pilih event untuk mulai menjadwalkan" />
                             </SelectTrigger>
                             <SelectContent
                                 align="start"
                                 avoidCollisions
                                 collisionPadding={12}
-                                className="w-(--radix-select-trigger-width) max-w-[calc(100vw-1.5rem)] [&_[role=option]]:whitespace-normal [&_[role=option]]:[overflow-wrap:anywhere]"
+                                className="w-(--radix-select-trigger-width) max-w-[calc(100vw-1.5rem)] [&_[role=option]]:[overflow-wrap:anywhere] [&_[role=option]]:whitespace-normal"
                             >
                                 {upcomingEvents.length > 0 && (
                                     <SelectGroup>
                                         <SelectLabel className="text-[11px] font-bold tracking-[0.08em] uppercase">
-                                            Akan Datang (
-                                            {upcomingEvents.length})
+                                            Akan Datang ({upcomingEvents.length}
+                                            )
                                         </SelectLabel>
                                         {upcomingEvents.map((event) => (
                                             <SelectItem
@@ -1107,6 +1201,10 @@ setNow(Date.now());
                                         </div>
                                         <div className="flex-1 space-y-3">
                                             {group.roles.map((role) => {
+                                                const declines =
+                                                    savedSchedule?.history[
+                                                        role.id
+                                                    ] ?? [];
                                                 const selectedMember =
                                                     external_members.find(
                                                         (member) =>
@@ -1125,28 +1223,40 @@ setNow(Date.now());
                                                     .toLocaleLowerCase();
                                                 const memberOptions = isEditing
                                                     ? external_members
-                                                          .filter(
-                                                              (member) => {
-                                                                  const name =
-                                                                      member.namalengkap.toLocaleLowerCase();
-                                                                  const email =
-                                                                      member.email?.toLocaleLowerCase() ??
-                                                                      '';
+                                                          .filter((member) => {
+                                                              if (
+                                                                  declines.some(
+                                                                      (
+                                                                          person,
+                                                                      ) =>
+                                                                          String(
+                                                                              person.member_id,
+                                                                          ) ===
+                                                                          member.idjemaat,
+                                                                  )
+                                                              ) {
+                                                                  return false;
+                                                              }
 
-                                                                  return (
-                                                                      !searchQuery ||
-                                                                      name.includes(
-                                                                          searchQuery,
-                                                                      ) ||
-                                                                      email.includes(
-                                                                          searchQuery,
-                                                                      ) ||
-                                                                      member.idjemaat.includes(
-                                                                          searchQuery,
-                                                                      )
-                                                                  );
-                                                              },
-                                                          )
+                                                              const name =
+                                                                  member.namalengkap.toLocaleLowerCase();
+                                                              const email =
+                                                                  member.email?.toLocaleLowerCase() ??
+                                                                  '';
+
+                                                              return (
+                                                                  !searchQuery ||
+                                                                  name.includes(
+                                                                      searchQuery,
+                                                                  ) ||
+                                                                  email.includes(
+                                                                      searchQuery,
+                                                                  ) ||
+                                                                  member.idjemaat.includes(
+                                                                      searchQuery,
+                                                                  )
+                                                              );
+                                                          })
                                                           .slice(0, 8)
                                                     : [];
                                                 const assignedLabel =
@@ -1169,8 +1279,7 @@ setNow(Date.now());
                                                     selectedEvent?.volunteers.find(
                                                         (volunteer) =>
                                                             volunteer.role_category ===
-                                                                group
-                                                                    .department
+                                                                group.department
                                                                     .name &&
                                                             volunteer.role_name ===
                                                                 role.role_name &&
@@ -1187,22 +1296,23 @@ setNow(Date.now());
                                                     volunteerAssignment?.response_status ===
                                                         'accepted' ||
                                                     acceptedRoles.has(role.id);
-                                                const responseStatus: ResponseStatus =
+                                                const responseStatus =
                                                     isAccepted
                                                         ? 'accepted'
                                                         : (volunteerAssignment?.response_status ??
                                                           'pending');
                                                 const isAttended =
-                                                    attendanceStates[role.id] ===
-                                                    true;
+                                                    attendanceStates[
+                                                        role.id
+                                                    ] === true;
                                                 const statusMeta =
                                                     RESPONSE_STATUS_META[
                                                         responseStatus
                                                     ] ??
-                                                    RESPONSE_STATUS_META
-                                                        .pending;
+                                                    RESPONSE_STATUS_META.pending;
                                                 const declineReason =
-                                                    responseStatus === 'declined'
+                                                    responseStatus ===
+                                                    'declined'
                                                         ? (volunteerAssignment?.response_reason ??
                                                           null)
                                                         : null;
@@ -1212,8 +1322,7 @@ setNow(Date.now());
                                                     dragSourceRef.current = {
                                                         roleId: role.id,
                                                         departmentId:
-                                                            group.department
-                                                                .id,
+                                                            group.department.id,
                                                     };
                                                     dragEvent.dataTransfer.effectAllowed =
                                                         'move';
@@ -1226,9 +1335,7 @@ setNow(Date.now());
                                                     () => {
                                                         dragSourceRef.current =
                                                             null;
-                                                        setDragOverRoleId(
-                                                            null,
-                                                        );
+                                                        setDragOverRoleId(null);
                                                     };
                                                 const handleCardDragOver = (
                                                     dragEvent: React.DragEvent<HTMLDivElement>,
@@ -1277,7 +1384,8 @@ setNow(Date.now());
                                                     const source =
                                                         dragSourceRef.current;
 
-                                                    dragSourceRef.current = null;
+                                                    dragSourceRef.current =
+                                                        null;
                                                     setDragOverRoleId(null);
 
                                                     if (
@@ -1308,16 +1416,15 @@ setNow(Date.now());
                                                             const targetMember =
                                                                 next[role.id];
 
-                                                            if (
-                                                                targetMember
-                                                            ) {
+                                                            if (targetMember) {
                                                                 next[
                                                                     source.roleId
                                                                 ] =
                                                                     targetMember;
                                                             } else {
                                                                 delete next[
-                                                                    source.roleId
+                                                                    source
+                                                                        .roleId
                                                                 ];
                                                             }
 
@@ -1354,7 +1461,9 @@ setNow(Date.now());
                                                     setDirtyAttendance(
                                                         (current) => {
                                                             const next =
-                                                                new Set(current);
+                                                                new Set(
+                                                                    current,
+                                                                );
 
                                                             next.add(role.id);
                                                             next.add(
@@ -1367,7 +1476,9 @@ setNow(Date.now());
                                                     setAcceptedRoles(
                                                         (current) => {
                                                             const next =
-                                                                new Set(current);
+                                                                new Set(
+                                                                    current,
+                                                                );
 
                                                             next.delete(
                                                                 role.id,
@@ -1382,7 +1493,9 @@ setNow(Date.now());
                                                     setDirtyAcceptances(
                                                         (current) => {
                                                             const next =
-                                                                new Set(current);
+                                                                new Set(
+                                                                    current,
+                                                                );
 
                                                             next.delete(
                                                                 role.id,
@@ -1436,7 +1549,7 @@ setNow(Date.now());
                                                         onDrop={handleCardDrop}
                                                     >
                                                         <div className="flex items-start justify-between gap-2">
-                                                            <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+                                                            <p className="text-[10px] font-bold tracking-widest text-muted-foreground uppercase">
                                                                 {role.role_name}
                                                             </p>
                                                             {assignedLabel && (
@@ -1457,6 +1570,73 @@ setNow(Date.now());
                                                                 </span>
                                                             )}
                                                         </div>
+                                                        {declines.map(
+                                                            (person) => {
+                                                                const member =
+                                                                    external_members.find(
+                                                                        (
+                                                                            item,
+                                                                        ) =>
+                                                                            item.idjemaat ===
+                                                                            String(
+                                                                                person.member_id,
+                                                                            ),
+                                                                    );
+                                                                const name =
+                                                                    member?.namalengkap ??
+                                                                    `Anggota #${person.member_id}`;
+
+                                                                return (
+                                                                    <div
+                                                                        key={
+                                                                            person.id
+                                                                        }
+                                                                        className="mt-2 flex items-center gap-2 border-b pb-2"
+                                                                    >
+                                                                        <Avatar className="size-9 opacity-70 grayscale">
+                                                                            {member?.foto_url && (
+                                                                                <AvatarImage
+                                                                                    src={
+                                                                                        member.foto_url
+                                                                                    }
+                                                                                    alt={
+                                                                                        name
+                                                                                    }
+                                                                                />
+                                                                            )}
+                                                                            <AvatarFallback>
+                                                                                {name.charAt(
+                                                                                    0,
+                                                                                )}
+                                                                            </AvatarFallback>
+                                                                        </Avatar>
+                                                                        <div className="min-w-0 flex-1">
+                                                                            <p className="text-sm font-semibold text-muted-foreground">
+                                                                                {
+                                                                                    name
+                                                                                }
+                                                                            </p>
+                                                                            {person.response_reason && (
+                                                                                <p className="text-xs break-words text-muted-foreground">
+                                                                                    {
+                                                                                        person.response_reason
+                                                                                    }
+                                                                                </p>
+                                                                            )}
+                                                                        </div>
+                                                                        <Badge variant="secondary">
+                                                                            Ditolak
+                                                                        </Badge>
+                                                                    </div>
+                                                                );
+                                                            },
+                                                        )}
+                                                        {declines.length >
+                                                            0 && (
+                                                            <p className="mt-3 text-xs font-medium">
+                                                                Pengganti
+                                                            </p>
+                                                        )}
                                                         {assignedLabel ? (
                                                             <div
                                                                 className={cn(
@@ -1533,7 +1713,9 @@ setNow(Date.now());
                                                         ) : (
                                                             <p className="mt-2 rounded-xl border border-dashed px-3 py-2.5 text-xs text-muted-foreground">
                                                                 {canScheduleDepartment
-                                                                    ? 'Ketuk untuk menugaskan anggota'
+                                                                    ? declines.length
+                                                                        ? 'Pilih anggota pengganti'
+                                                                        : 'Ketuk untuk menugaskan anggota'
                                                                     : 'Belum ada anggota'}
                                                             </p>
                                                         )}
@@ -1626,8 +1808,7 @@ setNow(Date.now());
                                                                                 current,
                                                                             ) => ({
                                                                                 ...current,
-                                                                                [role
-                                                                                    .id]:
+                                                                                [role.id]:
                                                                                     inputEvent
                                                                                         .target
                                                                                         .value,
@@ -1638,8 +1819,7 @@ setNow(Date.now());
                                                                         keyEvent,
                                                                     ) => {
                                                                         if (
-                                                                            keyEvent
-                                                                                .key ===
+                                                                            keyEvent.key ===
                                                                                 'Enter' &&
                                                                             memberOptions[0]
                                                                         ) {
@@ -1652,8 +1832,7 @@ setNow(Date.now());
                                                                         }
 
                                                                         if (
-                                                                            keyEvent
-                                                                                .key ===
+                                                                            keyEvent.key ===
                                                                             'Escape'
                                                                         ) {
                                                                             setActiveRoleId(

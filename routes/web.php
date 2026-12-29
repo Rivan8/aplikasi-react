@@ -407,11 +407,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             403,
         );
 
-        $eventVolunteer->update([
-            'response_status' => 'accepted',
-            'response_reason' => null,
-            'responded_at' => now(),
-        ]);
+        $eventVolunteer->acceptSchedule();
 
         return back()->with('success', 'Jadwal pelayanan berhasil diterima.');
     })->name('dashboard.volunteer-assignments.accept');
@@ -439,12 +435,35 @@ Route::middleware(['auth', 'verified'])->group(function () {
             'member_id' => 'required',
         ]);
 
-        $eventVolunteer->update([
-            'member_id' => $validated['member_id'],
-            'response_status' => 'pending',
-            'response_reason' => null,
-            'responded_at' => null,
-        ]);
+        $eventVolunteer = $eventVolunteer->getConnection()->transaction(function () use ($eventVolunteer, $validated) {
+            $event = Event::whereKey($eventVolunteer->event_id)->lockForUpdate()->firstOrFail();
+            $assignment = $event->volunteers()->whereKey($eventVolunteer->id)->lockForUpdate()->firstOrFail();
+            if (in_array($assignment->response_status, ['declined', 'rejected'], true)) {
+                if ($event->volunteers()->where('replaces_id', $assignment->id)->exists()
+                    || $event->volunteers()->where('role_category', $assignment->role_category)
+                        ->where('role_name', $assignment->role_name)->where('member_id', $validated['member_id'])
+                        ->whereIn('response_status', ['declined', 'rejected'])->exists()) {
+                    throw \Illuminate\Validation\ValidationException::withMessages(['member_id' => 'Posisi sudah diganti atau anggota ini sudah menolak.']);
+                }
+
+                return $event->volunteers()->create([
+                    'role_category' => $assignment->role_category,
+                    'role_name' => $assignment->role_name,
+                    'member_id' => $validated['member_id'],
+                    'replaces_id' => $assignment->id,
+                    'response_status' => 'pending',
+                ]);
+            }
+
+            $assignment->update([
+                'member_id' => $validated['member_id'],
+                'response_status' => 'pending',
+                'response_reason' => null,
+                'responded_at' => null,
+            ]);
+
+            return $assignment;
+        });
 
         $notification = new VolunteerScheduledNotification(
             $eventVolunteer->event,
@@ -669,6 +688,14 @@ Route::get('/settings/roles', [SettingsController::class, 'roles'])
 Route::post('/settings/roles', [SettingsController::class, 'storeRole'])
     ->middleware(['auth', 'verified', 'role:admin,superadmin'])
     ->name('settings.roles.store');
+
+Route::patch('/settings/roles/{role}', [SettingsController::class, 'updateRole'])
+    ->middleware(['auth', 'verified', 'role:admin,superadmin'])
+    ->name('settings.roles.update');
+
+Route::delete('/settings/roles/{role}', [SettingsController::class, 'destroyRole'])
+    ->middleware(['auth', 'verified', 'role:admin,superadmin'])
+    ->name('settings.roles.destroy');
 
 Route::post('/settings/roles/assign', [SettingsController::class, 'assignRole'])
     ->middleware(['auth', 'verified', 'role:superadmin'])

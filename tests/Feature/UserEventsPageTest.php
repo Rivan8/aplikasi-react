@@ -6,6 +6,7 @@ use App\Models\User;
 use Inertia\Testing\AssertableInertia as Assert;
 
 it('shows only events assigned to the logged-in user on the user events page', function () {
+    $this->travelTo(now()->setDateTime(2026, 10, 7, 23, 59, 59));
     $user = User::factory()->create([
         'member_id' => 'MEM-USER-1',
         'role' => 'user',
@@ -41,6 +42,16 @@ it('shows only events assigned to the logged-in user on the user events page', f
         'response_status' => 'pending',
     ]);
 
+    foreach (['Evening' => '19:00:00', 'Morning' => '08:00:00'] as $title => $time) {
+        $laterEvent = $assignedEvent->replicate()->fill([
+            'title' => $title, 'date' => '2026-10-03', 'time' => $time,
+        ]);
+        $laterEvent->save();
+        $laterEvent->volunteers()->create([
+            'member_id' => $user->member_id, 'role_category' => 'worship', 'role_name' => 'Vocal',
+        ]);
+    }
+
     $response = $this->actingAs($user)->get(route('my.events'));
 
     $response->assertOk();
@@ -48,8 +59,19 @@ it('shows only events assigned to the logged-in user on the user events page', f
     $response->assertDontSee('Unassigned Event');
     $response->assertInertia(fn (Assert $page) => $page
         ->component('my/events/index')
-        ->where('events.0.my_volunteer_assignments.0.role_name', 'Vocal')
-        ->where('events.0.my_volunteer_assignments.0.role_category', 'worship')
-        ->where('events.0.my_volunteer_assignments.0.response_status', 'pending')
+        ->where('events.0.title', 'Evening')
+        ->where('events.1.title', 'Morning')
+        ->where('events.2.title', 'Assigned Event')
+        ->where('events.2.expires_on', '2026-10-08')
+        ->where('events.2.my_volunteer_assignments.0.role_name', 'Vocal')
+        ->where('events.2.my_volunteer_assignments.0.role_category', 'worship')
+        ->where('events.2.my_volunteer_assignments.0.response_status', 'pending')
     );
+
+    $this->travel(1)->seconds();
+    $this->get(route('my.events'))->assertInertia(fn (Assert $page) => $page
+        ->has('events', 2)
+        ->where('events.0.title', 'Evening')
+        ->where('events.1.title', 'Morning'));
+    $this->assertDatabaseHas('events', ['id' => $assignedEvent->id]);
 });

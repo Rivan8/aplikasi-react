@@ -1056,7 +1056,7 @@ formData.append('_method', 'PUT');
             // Track used role IDs to handle duplicate role names correctly
             const usedRoleIds = new Set<number>();
 
-            const rehydratedVolunteers = editingEvent.volunteers.map((v) => {
+            const rehydratedVolunteers = editingEvent.volunteers.filter((v) => !['declined', 'rejected'].includes(v.response_status ?? '')).map((v) => {
                 const matchingRole = roles.find(r =>
                     r.role_name === v.role_name &&
                     r.department.name === v.role_category &&

@@ -28,18 +28,12 @@ use Inertia\Inertia;
 
 class EventController extends Controller
 {
+    private const MY_EVENT_VISIBILITY_DAYS = 7;
+
     public function userIndex(LiveEventController $liveEventController)
     {
         $user = request()->user();
         $memberId = $user?->member_id;
-
-        $assignedEventIds = $memberId
-            ? EventVolunteer::where('member_id', $memberId)
-                ->pluck('event_id')
-                ->unique()
-                ->values()
-                ->all()
-            : [];
 
         $events = Event::with([
             'sessions',
@@ -49,15 +43,18 @@ class EventController extends Controller
             'liveSession.runs',
             'liveSession.itemRuns',
         ])
-            ->whereIn('id', $assignedEventIds)
-            ->orderBy('date')
-            ->orderBy('time')
+            ->where('date', '>', today()->subDays(self::MY_EVENT_VISIBILITY_DAYS)->toDateString())
+            ->whereIn('id', EventVolunteer::select('event_id')->where('member_id', $memberId))
+            ->orderByDesc('date')
+            ->orderByDesc('time')
+            ->orderByDesc('id')
             ->get();
 
         return Inertia::render('my/events/index', [
             'events' => $events->map(function (Event $event) use ($liveEventController, $memberId): array {
                 return [
                     ...$liveEventController->serializeEvent($event),
+                    'expires_on' => Carbon::parse($event->date)->addDays(self::MY_EVENT_VISIBILITY_DAYS)->toDateString(),
                     'my_volunteer_assignments' => $event->volunteers
                         ->filter(fn (EventVolunteer $assignment): bool => (string) $assignment->member_id === (string) $memberId)
                         ->map(fn (EventVolunteer $assignment): array => [
@@ -73,7 +70,7 @@ class EventController extends Controller
                         ->all(),
                 ];
             })->values(),
-            'assignedEventIds' => $assignedEventIds,
+            'assignedEventIds' => $events->modelKeys(),
         ]);
     }
 
@@ -561,6 +558,7 @@ class EventController extends Controller
             'volunteers.*.member_id' => 'required',
             'volunteers.*.role_category' => 'required|string|max:255',
             'volunteers.*.role_name' => 'required|string|max:255',
+            'volunteers.*.replaces_id' => 'nullable|integer|distinct',
             'volunteers.*.attendance_confirmed' => 'sometimes|boolean',
             'volunteers.*.response_status' => 'sometimes|in:accepted',
         ])->validate();
@@ -812,6 +810,8 @@ class EventController extends Controller
             }
 
             $remaining = $query->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            $declined = $remaining->filter(fn ($row) => in_array($row->response_status, ['declined', 'rejected'], true));
+            $remaining = $remaining->reject(fn ($row) => $declined->has($row->id));
             $created = [];
             foreach ($assignments as $assignment) {
                 if (empty($assignment['member_id']) || $assignment['member_id'] === 'none') {
@@ -819,10 +819,28 @@ class EventController extends Controller
                 }
 
                 $memberId = (string) $assignment['member_id'];
+                $samePosition = fn ($row) => $row->role_category === $assignment['role_category']
+                    && $row->role_name === $assignment['role_name'];
+                if ($declined->contains(fn ($row) => $samePosition($row) && (string) $row->member_id === $memberId)) {
+                    if ($managedRoles === null) {
+                        continue;
+                    }
+                    throw ValidationException::withMessages(['volunteers' => 'Anggota ini sudah menolak posisi tersebut. Pilih pengganti lain.']);
+                }
+                $parentId = $managedRoles !== null ? ($assignment['replaces_id'] ?? null) : null;
+                if ($parentId !== null && (! $declined->has($parentId) || ! $samePosition($declined->get($parentId))
+                    || $declined->contains('replaces_id', $parentId))) {
+                    throw ValidationException::withMessages(['volunteers' => 'Penugasan pengganti sudah berubah. Muat ulang jadwal.']);
+                }
+
                 $previous = $remaining->first(fn (EventVolunteer $row): bool => (string) $row->member_id === $memberId
                     && $row->role_category === $assignment['role_category']
                     && $row->role_name === $assignment['role_name']);
                 $volunteer = $previous ?? $event->volunteers()->make(Arr::only($assignment, ['member_id', 'role_category', 'role_name']));
+
+                if ($managedRoles !== null && array_key_exists('replaces_id', $assignment)) {
+                    $volunteer->replaces_id = $parentId;
+                }
 
                 if ($managedRoles === null) {
                     $volunteer->fill(Arr::only($assignment, ['response_status', 'response_reason', 'responded_at', 'attendance_confirmed', 'attendance_confirmed_at']));

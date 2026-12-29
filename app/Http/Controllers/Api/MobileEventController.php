@@ -150,11 +150,7 @@ class MobileEventController extends Controller
 
         abort_unless((string) $eventVolunteer->member_id === (string) $user?->member_id, 403);
 
-        $eventVolunteer->update([
-            'response_status' => 'accepted',
-            'response_reason' => null,
-            'responded_at' => now(),
-        ]);
+        $eventVolunteer->acceptSchedule();
 
         return response()->json([
             'message' => 'Jadwal pelayanan berhasil diterima.',

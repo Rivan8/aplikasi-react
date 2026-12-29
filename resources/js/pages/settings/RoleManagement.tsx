@@ -3,13 +3,14 @@ import { Head } from '@inertiajs/react';
 import {
     Building2,
     KeyRound,
+    Pencil,
     Plus,
     Search,
     ShieldCheck,
     Trash2,
     Users,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -88,6 +89,9 @@ export default function RoleManagement({
     const [selectedCategory, setSelectedCategory] = useState<number | null>(
         null,
     );
+    const [editingRoleId, setEditingRoleId] = useState<number | null>(null);
+    const roleNameInput = useRef<HTMLInputElement>(null);
+    const deleteRoleForm = useForm({});
     const [searchUser, setSearchUser] = useState('');
     const [globalRoleSearch, setGlobalRoleSearch] = useState('');
     const [departmentAccessSearch, setDepartmentAccessSearch] = useState('');
@@ -109,7 +113,8 @@ export default function RoleManagement({
     const {
         data: roleData,
         setData: setRoleData,
-        post: postRole,
+        submit: submitRole,
+        clearErrors: clearRoleErrors,
         processing: roleProcessing,
         errors: roleErrors,
         reset: resetRole,
@@ -191,23 +196,68 @@ export default function RoleManagement({
         });
     };
 
-    const handleRoleSubmit = (e: React.FormEvent) => {
-        e.preventDefault();
-        postRole('/settings/roles', {
+    const finishEditingRole = () => {
+        setEditingRoleId(null);
+        clearRoleErrors();
+        resetRole();
+    };
+
+    const editRole = (role: RoleCatalogItem) => {
+        clearRoleErrors();
+        setEditingRoleId(role.id);
+        setRoleData({
+            name: role.name,
+            department_id: role.department?.id.toString() ?? '',
+        });
+        roleNameInput.current?.focus();
+    };
+
+    const deleteRole = (role: RoleCatalogItem) => {
+        if (!window.confirm(`Hapus role “${role.name}” dari katalog?`)) {
+            return;
+        }
+
+        deleteRoleForm.delete(`/settings/roles/${role.id}`, {
             preserveScroll: true,
             onSuccess: () => {
-                resetRole();
-                toast.success('Role berhasil ditambahkan.');
+                if (editingRoleId === role.id) {
+                    finishEditingRole();
+                }
+
+                toast.success('Role berhasil dihapus.');
             },
-            onError: (formErrors) => {
-                const message = Object.values(formErrors)[0];
-                toast.error(
-                    typeof message === 'string'
-                        ? message
-                        : 'Role gagal ditambahkan.',
-                );
-            },
+            onError: (errors) =>
+                toast.error(Object.values(errors)[0] || 'Role gagal dihapus.'),
         });
+    };
+
+    const handleRoleSubmit = (e: React.FormEvent) => {
+        e.preventDefault();
+        submitRole(
+            editingRoleId ? 'patch' : 'post',
+            editingRoleId
+                ? `/settings/roles/${editingRoleId}`
+                : '/settings/roles',
+            {
+                preserveScroll: true,
+                onSuccess: () => {
+                    finishEditingRole();
+                    toast.success(
+                        editingRoleId
+                            ? 'Role berhasil diperbarui.'
+                            : 'Role berhasil ditambahkan.',
+                    );
+                },
+                onError: (formErrors) => {
+                    const message = Object.values(formErrors)[0];
+                    toast.error(
+                        typeof message === 'string'
+                            ? message
+                            : 'Role gagal disimpan.',
+                    );
+                },
+            },
+        );
     };
 
     const handleGlobalRoleSubmit = (e: React.FormEvent) => {
@@ -316,9 +366,12 @@ export default function RoleManagement({
                         >
                             <div className="space-y-2">
                                 <Label htmlFor="new-role-name">
-                                    Nama role baru
+                                    {editingRoleId
+                                        ? 'Edit nama role'
+                                        : 'Nama role baru'}
                                 </Label>
                                 <Input
+                                    ref={roleNameInput}
                                     id="new-role-name"
                                     value={roleData.name}
                                     onChange={(event) =>
@@ -376,28 +429,47 @@ export default function RoleManagement({
                             <Button
                                 type="submit"
                                 disabled={
-                                    roleProcessing || !roleData.name.trim()
+                                    roleProcessing ||
+                                    deleteRoleForm.processing ||
+                                    !roleData.name.trim()
                                 }
                                 className="h-11 gap-2 px-5 sm:col-span-2 sm:justify-self-end xl:col-span-1"
                             >
-                                <Plus className="size-4" />
+                                {editingRoleId ? (
+                                    <Pencil className="size-4" />
+                                ) : (
+                                    <Plus className="size-4" />
+                                )}
                                 {roleProcessing
                                     ? 'Menyimpan...'
-                                    : 'Tambah role'}
+                                    : editingRoleId
+                                      ? 'Simpan perubahan'
+                                      : 'Tambah role'}
                             </Button>
+                            {editingRoleId && (
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    disabled={roleProcessing}
+                                    onClick={finishEditingRole}
+                                >
+                                    Batal
+                                </Button>
+                            )}
                         </form>
 
                         <div className="overflow-hidden rounded-2xl border">
-                            <div className="hidden grid-cols-[1.2fr_1fr_120px] gap-4 bg-muted/50 px-5 py-3 text-xs font-bold tracking-wider text-muted-foreground uppercase sm:grid">
+                            <div className="hidden grid-cols-[1.2fr_1fr_75px_125px] gap-4 bg-muted/50 px-5 py-3 text-xs font-bold tracking-wider text-muted-foreground uppercase sm:grid">
                                 <span>Nama role</span>
                                 <span>Departemen</span>
-                                <span className="text-right">Tipe</span>
+                                <span>Tipe</span>
+                                <span className="text-right">Aksi</span>
                             </div>
                             <div className="divide-y">
                                 {role_catalog.map((role) => (
                                     <div
                                         key={role.id}
-                                        className="grid gap-2 px-5 py-4 transition-colors hover:bg-muted/20 sm:grid-cols-[1.2fr_1fr_120px] sm:items-center sm:gap-4"
+                                        className="grid gap-2 px-5 py-4 transition-colors hover:bg-muted/20 sm:grid-cols-[1.2fr_1fr_75px_125px] sm:items-center sm:gap-4"
                                     >
                                         <span className="font-semibold">
                                             {role.name}
@@ -423,6 +495,43 @@ export default function RoleManagement({
                                                 </Badge>
                                             )}
                                         </span>
+                                        <div className="flex gap-1 sm:justify-end">
+                                            {!role.system_key && (
+                                                <>
+                                                    <Button
+                                                        type="button"
+                                                        variant="outline"
+                                                        size="sm"
+                                                        aria-label={`Edit role ${role.name}`}
+                                                        disabled={
+                                                            roleProcessing ||
+                                                            deleteRoleForm.processing
+                                                        }
+                                                        onClick={() =>
+                                                            editRole(role)
+                                                        }
+                                                    >
+                                                        Edit
+                                                    </Button>
+                                                    <Button
+                                                        type="button"
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        className="text-destructive"
+                                                        aria-label={`Hapus role ${role.name}`}
+                                                        disabled={
+                                                            roleProcessing ||
+                                                            deleteRoleForm.processing
+                                                        }
+                                                        onClick={() =>
+                                                            deleteRole(role)
+                                                        }
+                                                    >
+                                                        Hapus
+                                                    </Button>
+                                                </>
+                                            )}
+                                        </div>
                                     </div>
                                 ))}
                                 {role_catalog.length === 0 && (

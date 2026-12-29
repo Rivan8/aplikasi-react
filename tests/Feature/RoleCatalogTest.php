@@ -1,8 +1,12 @@
 <?php
 
+use App\Models\Category;
+use App\Models\CategoryRole;
 use App\Models\Department;
+use App\Models\Event;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\MemberApiService;
 use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -94,11 +98,11 @@ it('rejects assigning an unlinked custom role to a user', function () {
 it('accumulates custom roles and removes only the revoked department', function () {
     $admin = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN]);
     $user = User::factory()->create(['role' => User::ROLE_USER]);
-    $category = \App\Models\Category::create(['name' => 'Multi-role '.uniqid()]);
+    $category = Category::create(['name' => 'Multi-role '.uniqid()]);
     $roles = collect();
     foreach (['Visual', 'Prayer', 'Music', 'Kids'] as $position) {
         $department = Department::create(['name' => $position.' '.uniqid()]);
-        \App\Models\CategoryRole::create([
+        CategoryRole::create([
             'category_id' => $category->id,
             'department_id' => $department->id,
             'role_name' => $position,
@@ -115,7 +119,7 @@ it('accumulates custom roles and removes only the revoked department', function 
         ->assertSessionHasNoErrors();
 
     expect($user->fresh()->customRoles->modelKeys())->toEqualCanonicalizing($roles->pluck('id')->all());
-    $memberApi = $this->mock(\App\Services\MemberApiService::class);
+    $memberApi = $this->mock(MemberApiService::class);
     $memberApi->shouldReceive('listAll')->once()->andReturn([]);
     $memberApi->shouldReceive('findById')->andReturn(null);
     $this->actingAs($user->fresh())->get(route('event-scheduling.index'))
@@ -124,7 +128,7 @@ it('accumulates custom roles and removes only the revoked department', function 
             ->where('categories', fn ($items) => collect(collect($items)->firstWhere('id', $category->id)['roles'])
                 ->pluck('role_name')->sort()->values()->all() === ['Music', 'Prayer', 'Visual']));
 
-    $event = \App\Models\Event::create([
+    $event = Event::create([
         'title' => 'Multi-department service', 'date' => '2026-12-15', 'time' => '10:00',
         'location' => 'Hall', 'address' => 'Hall', 'category' => $category->name, 'expected' => 3,
     ]);
@@ -143,4 +147,44 @@ it('accumulates custom roles and removes only the revoked department', function 
 
     expect($user->fresh()->customRoles->modelKeys())->toEqualCanonicalizing($roles->take(2)->pluck('id')->all())
         ->and($user->fresh()->schedulingDepartments->modelKeys())->toEqualCanonicalizing($roles->take(2)->pluck('department_id')->all());
+});
+
+it('allows an admin to edit and delete a custom catalog role', function () {
+    $this->actingAs(User::factory()->create(['role' => User::ROLE_ADMIN]));
+    $role = Role::create(['name' => 'Custom '.uniqid()]);
+    $department = Department::create(['name' => 'Department '.uniqid()]);
+    $changes = ['name' => 'Edited '.uniqid(), 'department_id' => $department->id];
+
+    $this->patch(route('settings.roles.update', $role), $changes)->assertSessionHasNoErrors();
+    $this->assertDatabaseHas('roles', ['id' => $role->id, ...$changes]);
+    $this->delete(route('settings.roles.destroy', $role))->assertSessionHasNoErrors();
+    $this->assertDatabaseMissing('roles', ['id' => $role->id]);
+});
+
+it('protects system roles and denies catalog changes by ordinary users', function () {
+    $role = Role::where('system_key', User::ROLE_ADMIN)->firstOrFail();
+    $this->actingAs(User::factory()->create(['role' => User::ROLE_ADMIN]));
+    $this->patch(route('settings.roles.update', $role), ['name' => 'Changed'])->assertForbidden();
+    $this->delete(route('settings.roles.destroy', $role))->assertForbidden();
+
+    $role = Role::create(['name' => 'Custom '.uniqid()]);
+    $this->actingAs(User::factory()->create(['role' => User::ROLE_USER]));
+    $this->patch(route('settings.roles.update', $role), ['name' => 'Changed'])->assertForbidden();
+    $this->delete(route('settings.roles.destroy', $role))->assertForbidden();
+});
+
+it('allows renaming assigned roles but protects their department and assignments', function () {
+    $this->actingAs(User::factory()->create(['role' => User::ROLE_ADMIN]));
+    $department = Department::create(['name' => 'Assigned '.uniqid()]);
+    $role = Role::create(['name' => 'Coordinator '.uniqid(), 'department_id' => $department->id]);
+    $user = User::factory()->create();
+    $user->customRoles()->attach($role);
+    $name = 'Updated '.uniqid();
+    $this->patch(route('settings.roles.update', $role), ['name' => $name])->assertSessionHasNoErrors();
+    $this->patch(route('settings.roles.update', $role), ['name' => $name, 'department_id' => null])
+        ->assertSessionHasErrors('department_id');
+    $this->delete(route('settings.roles.destroy', $role))->assertSessionHasErrors('role');
+    expect($role->fresh()->name)->toBe($name)
+        ->and($role->fresh()->department_id)->toBe($department->id)
+        ->and($user->customRoles()->whereKey($role->id)->exists())->toBeTrue();
 });

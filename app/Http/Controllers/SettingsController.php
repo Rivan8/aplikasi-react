@@ -9,6 +9,7 @@ use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 
 class SettingsController extends Controller
@@ -42,21 +43,67 @@ class SettingsController extends Controller
 
     public function storeRole(Request $request)
     {
-        $request->merge([
-            'name' => trim((string) $request->input('name')),
-        ]);
-
-        $validated = $request->validate([
-            'name' => ['required', 'string', 'max:100', Rule::unique('roles', 'name')],
-            'department_id' => ['nullable', 'exists:departments,id'],
-        ]);
-
-        Role::create([
-            'name' => trim($validated['name']),
-            'department_id' => $validated['department_id'] ?? null,
-        ]);
+        Role::create($this->validateRole($request));
 
         return back()->with('success', 'Role berhasil ditambahkan.');
+    }
+
+    private function validateRole(Request $request, ?Role $role = null): array
+    {
+        $uniqueName = Rule::unique('roles', 'name');
+        if ($role) {
+            $uniqueName->ignore($role);
+        }
+
+        return $request->validate([
+            'name' => ['required', 'string', 'max:100', $uniqueName],
+            'department_id' => ['nullable', 'integer', 'exists:departments,id'],
+        ]);
+    }
+
+    private function roleIsAssigned(Role $role): bool
+    {
+        return $role->users()->exists()
+            || DB::table('user_custom_roles')->where('role_id', $role->id)->exists();
+    }
+
+    public function updateRole(Request $request, Role $role)
+    {
+        abort_if($role->system_key !== null, 403);
+        $validated = $this->validateRole($request, $role);
+
+        DB::transaction(function () use ($role, $validated): void {
+            $role = Role::whereKey($role->id)->lockForUpdate()->firstOrFail();
+            $role->fill($validated);
+
+            if ($role->isDirty('department_id') && $this->roleIsAssigned($role)) {
+                throw ValidationException::withMessages([
+                    'department_id' => 'Cabut penugasan role dari pengguna sebelum mengganti departemen.',
+                ]);
+            }
+
+            $role->save();
+        });
+
+        return back()->with('success', 'Role berhasil diperbarui.');
+    }
+
+    public function destroyRole(Role $role)
+    {
+        abort_if($role->system_key !== null, 403);
+
+        DB::transaction(function () use ($role): void {
+            $role = Role::whereKey($role->id)->lockForUpdate()->firstOrFail();
+            if ($this->roleIsAssigned($role)) {
+                throw ValidationException::withMessages([
+                    'role' => 'Role masih digunakan. Cabut penugasannya sebelum menghapus role.',
+                ]);
+            }
+
+            $role->delete();
+        });
+
+        return back()->with('success', 'Role berhasil dihapus.');
     }
 
     public function updateUserRole(Request $request, User $user)
@@ -76,13 +123,14 @@ class SettingsController extends Controller
             return back()->withErrors(['role' => 'Minimal harus ada satu super admin.']);
         }
 
-        if ($systemRole === null && $role->department_id === null) {
-            return back()->withErrors([
-                'role' => 'Role kustom harus dikaitkan dengan departemen sebelum diberikan kepada pengguna.',
-            ]);
-        }
-
         DB::transaction(function () use ($user, $role, $systemRole): void {
+            $role = Role::whereKey($role->id)->lockForUpdate()->firstOrFail();
+            if ($systemRole === null && $role->department_id === null) {
+                throw ValidationException::withMessages([
+                    'role' => 'Role kustom harus dikaitkan dengan departemen sebelum diberikan kepada pengguna.',
+                ]);
+            }
+
             $user = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
             $user->update([
                 'role' => in_array($systemRole, User::ROLES, true)

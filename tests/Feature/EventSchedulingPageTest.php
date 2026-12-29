@@ -160,3 +160,44 @@ it('only sends positions and assignments from the schedulers departments', funct
                 ->pluck('role_name')->all() === ['Visual'])
         );
 });
+
+it('retains declined assignments through successive replacements in the same slot', function () {
+    Notification::fake();
+    $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+    $first = User::factory()->create(['role' => User::ROLE_USER, 'member_id' => 'declining-first']);
+    $second = User::factory()->create(['role' => User::ROLE_USER, 'member_id' => 'declining-second']);
+    $category = Category::create(['name' => 'Replacements '.uniqid()]);
+    $department = Department::create(['name' => 'Volunteer '.uniqid()]);
+    $position = ['role_name' => 'Vocal', 'role_category' => $department->name];
+    CategoryRole::create(['category_id' => $category->id, 'department_id' => $department->id, 'role_name' => 'Vocal']);
+    $event = Event::create([
+        'title' => 'Replacement test', 'date' => now()->toDateString(), 'time' => '09:00',
+        'location' => 'Hall', 'address' => 'Hall', 'category' => $category->name, 'expected' => 3,
+    ]);
+    $original = $event->volunteers()->create([...$position, 'member_id' => $first->member_id]);
+    $this->mock(MemberApiService::class)->shouldReceive('findById')->andReturn(null);
+    $this->actingAs($first)->post(route('dashboard.volunteer-assignments.decline', $original), ['reason' => 'Sedang bepergian'])
+        ->assertSessionHasNoErrors();
+
+    $save = fn ($member, $parent) => $this->actingAs($admin)->post(route('events.volunteers.update', $event), [
+        'volunteers' => json_encode([[...$position, 'member_id' => $member, 'replaces_id' => $parent->id]]),
+    ])->assertSessionHasNoErrors();
+    $save($second->member_id, $original);
+    $save($second->member_id, $original);
+    $replacement = $event->volunteers()->where('member_id', $second->member_id)->sole();
+    $this->actingAs($second)->post(route('dashboard.volunteer-assignments.decline', $replacement), ['reason' => 'Ada kegiatan lain'])
+        ->assertSessionHasNoErrors();
+    $third = User::factory()->create(['role' => User::ROLE_USER, 'member_id' => 'third-member']);
+    $save($third->member_id, $replacement);
+    $active = $event->volunteers()->where('member_id', $third->member_id)->sole();
+    $this->actingAs($third)->from(route('my.events'))->post(route('dashboard.volunteer-assignments.accept', $active))
+        ->assertRedirect(route('my.events'))->assertSessionHasNoErrors();
+    expect($event->volunteers()->count())->toBe(3)
+        ->and($original->fresh()->response_reason)->toBe('Sedang bepergian')
+        ->and($replacement->fresh()->response_status)->toBe('declined')
+        ->and($active->fresh()->response_status)->toBe('accepted')
+        ->and($active->replaces_id)->toEqual($replacement->id);
+
+    $this->actingAs($first)->post(route('dashboard.volunteer-assignments.accept', $original))
+        ->assertSessionHasErrors('assignment');
+});
