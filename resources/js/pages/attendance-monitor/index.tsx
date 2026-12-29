@@ -1,3 +1,4 @@
+import ScheduledBy from '@/components/scheduled-by';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     ArrowLeft,
@@ -49,6 +50,7 @@ interface RecentScan {
     member_id: string;
     name: string;
     foto_url?: string | null;
+    scheduled_by_name?: string | null;
     role_label?: string | null;
     time: string | null;
     check_out_time?: string | null;
@@ -551,6 +553,7 @@ export default function AttendanceMonitor({
                                     <p className={`mt-0.5 truncate text-[15px] font-medium ${latestScan.role_label ? 'text-[#FFB786]' : 'text-amber-300'}`}>
                                         {latestScan.role_label || 'Volunteer tidak tercatat dalam jadwal pelayanan'}
                                     </p>
+                                    <ScheduledBy name={latestScan.scheduled_by_name} />
                                     <div className="mt-4 flex items-start gap-2 rounded-lg border border-slate-800 bg-[#181F2C] p-3 text-left shadow-inner">
                                         <BellRing className="mt-0.5 h-4 w-4 shrink-0 text-[#F58220]" />
                                         <p className="text-[13px] leading-relaxed text-slate-200">
@@ -647,6 +650,7 @@ export default function AttendanceMonitor({
                                                     <p className={`mt-0.5 truncate text-[11px] ${scan.role_label ? 'text-slate-400' : 'text-amber-300/90'}`}>
                                                         {scan.role_label || 'Di luar jadwal pelayanan'}
                                                     </p>
+                                    <ScheduledBy name={scan.scheduled_by_name} />
                                                     {scan.check_out_time && (
                                                         <p className="mt-0.5 truncate text-[10px] text-slate-500">Pulang {scan.check_out_time} WIB</p>
                                                     )}

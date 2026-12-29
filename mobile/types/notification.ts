@@ -5,6 +5,7 @@ export interface MobileNotification {
     title: string;
     description: string;
     body?: string;
+    scheduled_by_name?: string | null;
     assignment_id?: number;
     event_id?: number;
     response_status?: 'pending' | 'read' | 'accepted' | 'declined' | 'rejected' | string;

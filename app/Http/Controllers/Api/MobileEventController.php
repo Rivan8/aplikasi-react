@@ -130,6 +130,7 @@ class MobileEventController extends Controller
                 'event_id' => $event->id,
                 'role_category' => $assignment->role_category,
                 'role_name' => $assignment->role_name,
+                'scheduled_by_name' => $assignment->scheduled_by_name,
                 'response_status' => $assignment->response_status === 'read'
                     ? 'pending'
                     : ($assignment->response_status ?? 'pending'),

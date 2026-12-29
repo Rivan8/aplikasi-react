@@ -1,3 +1,4 @@
+import ScheduledBy from '@/components/scheduled-by';
 import { Head, Link } from '@inertiajs/react';
 import {
     ArrowLeft,
@@ -48,6 +49,7 @@ interface UserEventDetail {
         id: number;
         role_category: string;
         role_name: string;
+        scheduled_by_name?: string | null;
         response_status:
             'pending' | 'accepted' | 'declined' | 'rejected' | string;
         response_reason?: string | null;
@@ -345,6 +347,7 @@ export default function MyEventShow({
                                                 <p className="text-sm text-muted-foreground">
                                                     {assignment.role_category}
                                                 </p>
+                                                <ScheduledBy name={assignment.scheduled_by_name} />
                                                 {declined &&
                                                     assignment.response_reason && (
                                                         <p className="mt-1 text-sm text-muted-foreground">

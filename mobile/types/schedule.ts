@@ -20,6 +20,7 @@ export interface EventSchedule {
     assignment_id: number;
     event_id: number;
     role_category: string | null;
+    scheduled_by_name: string | null;
     role_name: string | null;
     response_status: ScheduleResponseStatus;
     response_reason: string | null;

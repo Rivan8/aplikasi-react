@@ -62,7 +62,7 @@ it('notifies a new role once and preserves existing assignment links on subseque
     $event = Event::create($details);
     $first = ['member_id' => $volunteer->member_id, 'role_category' => $department->name, 'role_name' => 'Vocal'];
     $accepted = $event->volunteers()->create([...$first, 'response_status' => 'accepted']);
-    $payload = ['volunteers' => json_encode([$first, [...$first, 'role_name' => 'Keys']])];
+    $payload = ['volunteers' => json_encode([$first, [...$first, 'role_name' => 'Keys', 'scheduled_by_name' => 'Client supplied name']])];
     $this->actingAs($admin);
     $save = fn () => $screen === 'scheduler'
         ? $this->post(route('events.volunteers.update', $event), $payload)
@@ -70,13 +70,30 @@ it('notifies a new role once and preserves existing assignment links on subseque
 
     $save()->assertSessionHasNoErrors()->assertRedirect();
     $assignmentId = $event->volunteers()->where('role_name', 'Keys')->sole()->id;
+    $this->actingAs(User::factory()->create(['role' => User::ROLE_ADMIN]));
     $save()->assertSessionHasNoErrors()->assertRedirect();
 
-    expect($accepted->fresh()->response_status)->toBe('accepted')
+    expect($accepted->fresh()->scheduled_by_name)->toBe($screen === 'scheduler' ? $admin->name : null)
+        ->and(EventVolunteer::findOrFail($assignmentId)->scheduled_by_name)->toBe($admin->name)
+        ->and($accepted->fresh()->response_status)->toBe('accepted')
         ->and($event->volunteers()->where('role_name', 'Keys')->sole()->id)->toBe($assignmentId);
     $push = Queue::pushed(SendQueuedNotifications::class, fn ($job): bool => $job->channels === [FcmPushChannel::class])->sole();
+    $mail = $push->notification->toMail($volunteer);
+    expect((string) $mail->render())->toContain('Dijadwalkan oleh '.e($admin->name))
+        ->and(view('emails.volunteer-scheduled-text', $mail->viewData)->render())->toContain('Dijadwalkan oleh '.e($admin->name));
+    expect($push->notification->toFcm($volunteer)['notification']['body'])->toContain($admin->name);
     expect($push->notifiables->first()->is($volunteer))->toBeTrue()
         ->and($push->notification->toFcm($volunteer)['data']['notificationId'])->toBe((string) (1000000 + $assignmentId));
+
+    $this->actingAs($admin)->patch(route('profile.update'), [
+        'name' => 'Penjadwal Baru',
+        'email' => $admin->email,
+    ])->assertSessionHasNoErrors()->assertRedirect(route('profile.edit'));
+
+    $this->mock(MemberApiService::class)->shouldReceive('listAll')->andReturn([]);
+    $response = $this->get(route('event-scheduling.index'))->assertOk();
+    $card = collect($response->inertiaProps('events'))->firstWhere('id', $event->id);
+    expect(collect($card['volunteers'])->firstWhere('id', $assignmentId)['scheduled_by_name'])->toBe('Penjadwal Baru');
 })->with(['scheduler', 'event editor']);
 
 it('queues FCM for a replacement volunteer who only has a push token', function () {

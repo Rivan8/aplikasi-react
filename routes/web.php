@@ -170,6 +170,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
                 'id' => $assignment->id,
                 'role_category' => $assignment->role_category,
                 'role_name' => $assignment->role_name,
+                'scheduled_by_name' => $assignment->scheduled_by_name,
                 'response_status' => $assignment->response_status ?? 'pending',
                 'response_reason' => $assignment->response_reason,
                 'member_id' => $assignment->member_id,
@@ -222,6 +223,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
                 'id' => $assignment->id,
                 'role_category' => $assignment->role_category,
                 'role_name' => $assignment->role_name,
+                'scheduled_by_name' => $assignment->scheduled_by_name,
                 'response_status' => $assignment->response_status ?? 'pending',
                 'response_reason' => $assignment->response_reason,
                 'event' => [
@@ -239,6 +241,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
                         'name' => $teamMembers[$volunteer->member_id]['name'] ?? 'Member #'.$volunteer->member_id,
                         'role_category' => $volunteer->role_category,
                         'role_name' => $volunteer->role_name,
+                        'scheduled_by_name' => $volunteer->scheduled_by_name,
                         'response_status' => $volunteer->response_status ?? 'pending',
                     ])
                     ->values(),
@@ -469,6 +472,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             $eventVolunteer->event,
             $eventVolunteer->role_name ?: 'Volunteer',
             (int) $eventVolunteer->getKey(),
+            $eventVolunteer->scheduled_by_name,
         );
 
         try {

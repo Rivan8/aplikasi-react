@@ -1,0 +1,1 @@
+import{n as e,r as t}from"./createLucideIcon-DWdCuR_G.js";var n=t(),r=e();function i(e){let t=(0,n.c)(2),{name:i}=e,a;return t[0]===i?a=t[1]:(a=i?(0,r.jsxs)(`span`,{className:`block text-xs font-normal break-words text-muted-foreground`,children:[`Dijadwalkan oleh `,i]}):null,t[0]=i,t[1]=a),a}export{i as t};

@@ -27,6 +27,7 @@ import {
     Users,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import ScheduledBy from '@/components/scheduled-by';
 import { toast } from 'sonner';
 import AppLogoIcon from '@/components/app-logo-icon';
 import { ScanResultModal } from '@/components/scan-result-modal';
@@ -69,6 +70,7 @@ interface RecentScan {
     foto_url?: string | null;
     role_category?: string | null;
     role_name?: string | null;
+    scheduled_by_name?: string | null;
     time: string | null;
     check_out_time?: string | null;
     status: string;
@@ -81,6 +83,7 @@ interface RosterMember {
     foto_url?: string | null;
     role_category?: string | null;
     role_name?: string | null;
+    scheduled_by_name?: string | null;
     role_categories?: string[];
     is_unscheduled?: boolean;
     response_status?: string | null;
@@ -1242,7 +1245,10 @@ export default function ScanQR({
                                             )}
                                         </div>
                                         {lastScanResult?.type !== 'error' && (
-                                            <span className={`text-[11px] font-medium ${heroStyle.role}`}>{heroRole}</span>
+                                            <>
+                                                <span className={`text-[11px] font-medium ${heroStyle.role}`}>{heroRole}</span>
+                                                <ScheduledBy name={heroScan?.scheduled_by_name} />
+                                            </>
                                         )}
                                         <div className={`mt-0.5 rounded-lg border p-2 text-[10px] leading-relaxed ${heroStyle.note}`}>
                                             {heroNote}
@@ -1424,6 +1430,7 @@ export default function ScanQR({
                                                                     {member.role_name && (
                                                                         <span className="mt-1 block text-[10px] text-slate-400">{member.role_name}</span>
                                                                     )}
+                                                                    <ScheduledBy name={member.scheduled_by_name} />
                                                                 </>
                                                             )}
                                                         </td>

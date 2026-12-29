@@ -1,6 +1,7 @@
 import { Head, Link, router } from '@inertiajs/react';
 import { CalendarDays, Ellipsis, MapPin, Radio } from 'lucide-react';
 import { Fragment, useEffect, useState } from 'react';
+import ScheduledBy from '@/components/scheduled-by';
 import ScheduleResponse from '@/components/schedule-response';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -47,6 +48,7 @@ interface VolunteerAssignment {
     id: number;
     role_category: string;
     role_name: string;
+        scheduled_by_name?: string | null;
     response_status: 'pending' | 'accepted' | 'declined' | 'rejected' | string;
     response_reason?: string | null;
 }
@@ -359,6 +361,7 @@ export default function MyEvents({ events }: { events: UserEvent[] }) {
                                                                             assignment.role_category
                                                                         }
                                                                     </span>
+                                                                    <ScheduledBy name={assignment.scheduled_by_name} />
                                                                     {declined &&
                                                                         assignment.response_reason && (
                                                                             <details className="mt-1 text-xs text-muted-foreground">

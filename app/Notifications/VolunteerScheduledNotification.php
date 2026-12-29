@@ -22,6 +22,7 @@ class VolunteerScheduledNotification extends Notification implements ShouldQueue
         private readonly Event $event,
         private readonly string $roleName,
         private readonly int $assignmentId,
+        private readonly ?string $schedulerName = null,
     ) {
         $this->afterCommit = true;
     }
@@ -57,7 +58,7 @@ class VolunteerScheduledNotification extends Notification implements ShouldQueue
 
         return [
             'title' => 'Jadwal pelayanan · '.$this->event->title,
-            'body' => implode(' · ', array_filter([$this->roleName, $date, $time])),
+            'body' => implode(' · ', array_filter([$this->roleName, $date, $time, ! empty($this->schedulerName) ? 'Dijadwalkan oleh '.$this->schedulerName : null])),
         ];
     }
 
@@ -132,6 +133,7 @@ class VolunteerScheduledNotification extends Notification implements ShouldQueue
             'name' => $notifiable->name ?? 'Jemaat',
             'eventTitle' => $this->event->title ?: 'Event Pelayanan',
             'roleName' => $this->roleName,
+            'schedulerName' => $this->schedulerName ?? null,
             'eventDate' => $eventDate,
             'eventTime' => $eventTime,
             'attendanceTime' => $attendanceTime,

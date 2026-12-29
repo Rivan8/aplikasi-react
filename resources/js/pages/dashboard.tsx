@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import { Activity, Music, Timer } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import ScheduledBy from '@/components/scheduled-by';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -149,6 +150,7 @@ interface AdminAssignment {
     id: number;
     role_category: string;
     role_name: string;
+    scheduled_by_name?: string | null;
     response_status: 'pending' | 'accepted' | 'declined' | string;
     response_reason?: string | null;
     member_id: string;
@@ -169,6 +171,7 @@ interface UserAssignment {
     id: number;
     role_category: string;
     role_name: string;
+    scheduled_by_name?: string | null;
     response_status: 'pending' | 'accepted' | 'declined' | string;
     response_reason?: string | null;
     event: {
@@ -188,6 +191,7 @@ interface ScheduledTeamMember {
     name: string;
     role_category: string;
     role_name: string;
+    scheduled_by_name?: string | null;
     response_status: 'pending' | 'accepted' | 'declined' | string;
 }
 
@@ -399,7 +403,7 @@ function AdminMyScheduleCard({
                                             <div className="flex items-start justify-between gap-3">
                                                 <div className="min-w-0">
                                                     <h3 className="truncate text-sm font-bold">{assignment.event.title}</h3>
-                                                    <p className="mt-1 text-xs font-medium text-primary">{assignment.role_name} · {assignment.role_category}</p>
+                                                    <p className="mt-1 text-xs font-medium text-primary">{assignment.role_name} · {assignment.role_category}</p><ScheduledBy name={assignment.scheduled_by_name} />
                                                     <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
                                                         <span className="flex items-center gap-1.5"><CalendarDays className="h-3.5 w-3.5" />{formatShortDate(assignment.event.date ?? '')}</span>
                                                         <span className="flex items-center gap-1.5"><Clock className="h-3.5 w-3.5" />{assignment.event.time ?? '-'}</span>
@@ -863,6 +867,7 @@ function LegacyUserDashboard({
                                                             </span>{' '}
                                                             {assignment.role_category}
                                                         </p>
+                                                        <ScheduledBy name={assignment.scheduled_by_name} />
                                                         <div className="mt-2 flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted-foreground">
                                                             <span className="flex items-center gap-1.5">
                                                                 <CalendarDays className="h-4 w-4" />
@@ -946,6 +951,7 @@ function LegacyUserDashboard({
                                                             assignment.role_category
                                                         }
                                                     </p>
+                                                        <ScheduledBy name={assignment.scheduled_by_name} />
 
                                                     {assignment.response_status ===
                                                         'declined' &&
@@ -1031,6 +1037,7 @@ function LegacyUserDashboard({
                                                                                     member.role_name
                                                                                 }
                                                                             </p>
+                                                        <ScheduledBy name={member.scheduled_by_name} />
                                                                             <Badge
                                                                                 variant="outline"
                                                                                 className={
@@ -1228,7 +1235,7 @@ return '-';
                         {activeTab === 'messages' ? <div id="pesan" className="mt-5 space-y-3 scroll-mt-4">{messages.length === 0 ? <div className="rounded-2xl border border-dashed p-7 text-center text-sm text-muted-foreground"><MessageSquare className="mx-auto mb-2 h-7 w-7 opacity-40" />Belum ada pesan untukmu.</div> : messages.map((message) => <button type="button" key={message.id} onClick={() => markMessageRead(message)} className={cn('w-full rounded-2xl border p-4 text-left transition hover:border-primary/30', message.is_read ? 'border-border/50 bg-background/60' : 'border-primary/25 bg-primary/5')}><div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="truncate text-sm font-bold">{message.title}</p><p className="mt-1 text-xs font-medium text-primary">{message.event.title}</p><p className="mt-1 text-[11px] font-medium text-muted-foreground">Dari {message.sender_name || 'Admin'}{message.created_at ? ` · ${new Date(message.created_at).toLocaleString('id-ID')}` : ''}</p></div><Badge variant={message.is_read ? 'outline' : 'default'} className="shrink-0 text-[10px]">{message.is_read ? 'Dibaca' : 'Baru'}</Badge></div><p className="mt-3 line-clamp-3 whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground">{message.body}</p></button>)}</div> : <div className="mt-5 space-y-3">{assignments.length === 0 ? <div className="rounded-2xl border border-dashed p-7 text-center text-sm text-muted-foreground"><CalendarDays className="mx-auto mb-2 h-7 w-7 opacity-40" />Belum ada jadwal pelayanan.</div> : assignments.map((assignment) => {
  const badge = getResponseBadge(assignment.response_status);
 
- return <div key={assignment.id} className="rounded-2xl border border-border/60 bg-background/60 p-4"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><h3 className="truncate text-sm font-bold">{assignment.event.title}</h3><p className="mt-1 text-xs font-medium text-primary">{assignment.role_name} · {assignment.role_category}</p><div className="mt-3 flex flex-wrap gap-x-3 gap-y-1.5 text-xs text-muted-foreground"><span className="flex items-center gap-1.5"><CalendarDays className="h-3.5 w-3.5" />{formatUserDate(assignment.event.date ?? '')}</span><span className="flex items-center gap-1.5"><Clock className="h-3.5 w-3.5" />{assignment.event.time ?? '-'}</span><span className="flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5" />{assignment.event.location ?? '-'}</span></div></div><Badge variant="outline" className={badge.className}>{badge.label}</Badge></div>{assignment.response_status === 'pending' && <div className="mt-4 flex gap-2"><Button size="sm" className="flex-1 gap-1.5" disabled={processingId === assignment.id} onClick={() => respondToAssignment(assignment, 'accept')}><CheckCircle2 className="h-4 w-4" />Terima</Button><Button size="sm" variant="outline" className="flex-1 gap-1.5 text-rose-700" disabled={processingId === assignment.id} onClick={() => setDecliningAssignment(assignment)}><XCircle className="h-4 w-4" />Tolak</Button></div>}</div>; 
+ return <div key={assignment.id} className="rounded-2xl border border-border/60 bg-background/60 p-4"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><h3 className="truncate text-sm font-bold">{assignment.event.title}</h3><p className="mt-1 text-xs font-medium text-primary">{assignment.role_name} · {assignment.role_category}</p><ScheduledBy name={assignment.scheduled_by_name} /><div className="mt-3 flex flex-wrap gap-x-3 gap-y-1.5 text-xs text-muted-foreground"><span className="flex items-center gap-1.5"><CalendarDays className="h-3.5 w-3.5" />{formatUserDate(assignment.event.date ?? '')}</span><span className="flex items-center gap-1.5"><Clock className="h-3.5 w-3.5" />{assignment.event.time ?? '-'}</span><span className="flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5" />{assignment.event.location ?? '-'}</span></div></div><Badge variant="outline" className={badge.className}>{badge.label}</Badge></div>{assignment.response_status === 'pending' && <div className="mt-4 flex gap-2"><Button size="sm" className="flex-1 gap-1.5" disabled={processingId === assignment.id} onClick={() => respondToAssignment(assignment, 'accept')}><CheckCircle2 className="h-4 w-4" />Terima</Button><Button size="sm" variant="outline" className="flex-1 gap-1.5 text-rose-700" disabled={processingId === assignment.id} onClick={() => setDecliningAssignment(assignment)}><XCircle className="h-4 w-4" />Tolak</Button></div>}</div>; 
 })}</div>}
                     </section>
                 </div>
@@ -1762,6 +1769,7 @@ return;
                                                         <div className="text-xs text-muted-foreground font-medium">
                                                             {assignment.role_category} &bull; {assignment.role_name}
                                                         </div>
+                                                        <ScheduledBy name={assignment.scheduled_by_name} />
                                                         <div className="mt-1 text-[11px] text-primary/80 font-semibold truncate flex items-center gap-1.5">
                                                             <CalendarDays className="h-3 w-3" />
                                                             {assignment.event.title} ({formatEventDate(assignment.event.date)})

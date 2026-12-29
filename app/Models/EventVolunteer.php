@@ -2,7 +2,9 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class EventVolunteer extends Model
 {
@@ -12,6 +14,10 @@ class EventVolunteer extends Model
      * @var string
      */
     protected $connection = 'mysql';
+
+    protected $with = ['scheduler:id,name'];
+
+    protected $hidden = ['scheduler', 'scheduler_id'];
 
     protected $fillable = [
         'event_id',
@@ -31,6 +37,31 @@ class EventVolunteer extends Model
         'attendance_confirmed' => 'boolean',
         'attendance_confirmed_at' => 'datetime',
     ];
+
+    protected static function booted(): void
+    {
+        static::saving(function (self $assignment): void {
+            if (! $assignment->exists || $assignment->isDirty('member_id')) {
+                $assignment->recordScheduler(auth()->user());
+            }
+        });
+    }
+
+    public function scheduler(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'scheduler_id');
+    }
+
+    public function recordScheduler(?User $user): void
+    {
+        $this->scheduler()->associate($user);
+        $this->scheduled_by_name = $user?->name;
+    }
+
+    protected function scheduledByName(): Attribute
+    {
+        return Attribute::get(fn (?string $value) => $this->scheduler?->name ?? $value);
+    }
 
     public function acceptSchedule(): void
     {

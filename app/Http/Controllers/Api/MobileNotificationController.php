@@ -39,7 +39,8 @@ class MobileNotificationController extends Controller
                         'Anda dijadwalkan sebagai %s pada %s.',
                         $pv->role_name ?: 'Pelayanan',
                         $event ? ($event->date.' • '.($event->time ?? '')) : 'event terdekat'
-                    ),
+                    ).($pv->scheduled_by_name ? ' Dijadwalkan oleh '.$pv->scheduled_by_name.'.' : ''),
+                    'scheduled_by_name' => $pv->scheduled_by_name,
                     'assignment_id' => (int) $pv->id,
                     'event_id' => $pv->event_id ? (int) $pv->event_id : null,
                     'response_status' => $pv->response_status ?: 'pending',

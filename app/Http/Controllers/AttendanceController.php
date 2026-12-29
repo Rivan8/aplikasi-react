@@ -101,7 +101,7 @@ class AttendanceController extends Controller
             ->whereIn('member_id', $pairs->pluck('member_id')->unique()->all())
             ->orderBy('role_category')
             ->orderBy('role_name')
-            ->get(['event_id', 'member_id', 'role_category', 'role_name'])
+            ->get(['event_id', 'member_id', 'role_category', 'role_name', 'scheduler_id', 'scheduled_by_name'])
             ->groupBy(fn (EventVolunteer $volunteer) => $volunteer->event_id.'|'.(string) $volunteer->member_id);
     }
 
@@ -967,6 +967,7 @@ class AttendanceController extends Controller
                         'foto_url' => $member['foto_url'] ?? null,
                         'role_category' => $categories->implode(', '),
                         'role_name' => $roles->implode(', '),
+                        'scheduled_by_name' => $assignments->pluck('scheduled_by_name')->filter()->unique()->implode(', '),
                         'role_categories' => $categories->all(),
                         'is_unscheduled' => false,
                         'response_status' => $responseStatuses->contains('accepted')
@@ -1067,6 +1068,7 @@ class AttendanceController extends Controller
                         ? $categories->implode(', ')
                         : $departmentMap->get((string) $attendance->member_id),
                     'role_name' => $roles->isNotEmpty() ? $roles->implode(', ') : null,
+                    'scheduled_by_name' => $memberAssignments->pluck('scheduled_by_name')->filter()->unique()->implode(', '),
                     'time' => $attendance->scan_time?->format('H:i:s'),
                     'check_out_time' => $attendance->check_out_time?->format('H:i:s'),
                     'status' => $this->attendanceStatus($selectedEvent, $selectedSession, $attendance->scan_time),
@@ -1313,6 +1315,7 @@ class AttendanceController extends Controller
                     'name' => $member['name'] ?? 'Member #'.$attendance->member_id,
                     'foto_url' => $member['foto_url'] ?? null,
                     'role_label' => $roleLabel ?: null,
+                    'scheduled_by_name' => $assignments->pluck('scheduled_by_name')->filter()->unique()->implode(', '),
                     'time' => $attendance->scan_time?->format('H:i:s'),
                     'check_out_time' => $attendance->check_out_time?->format('H:i:s'),
                     'status' => $status,

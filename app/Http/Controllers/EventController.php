@@ -61,6 +61,7 @@ class EventController extends Controller
                             'id' => $assignment->id,
                             'role_category' => $assignment->role_category,
                             'role_name' => $assignment->role_name,
+                            'scheduled_by_name' => $assignment->scheduled_by_name,
                             'response_status' => in_array($assignment->response_status, [null, 'read'], true)
                                 ? 'pending'
                                 : $assignment->response_status,
@@ -108,6 +109,7 @@ class EventController extends Controller
                         'id' => $assignment->id,
                         'role_category' => $assignment->role_category,
                         'role_name' => $assignment->role_name,
+                        'scheduled_by_name' => $assignment->scheduled_by_name,
                         'response_status' => in_array($assignment->response_status, [null, 'read'], true)
                             ? 'pending'
                             : $assignment->response_status,
@@ -465,7 +467,7 @@ class EventController extends Controller
             foreach ($volunteers as $v) {
                 if (! empty($v['member_id']) && $v['member_id'] !== 'none') {
                     $volunteer = $event->volunteers()->create($v);
-                    $newAssignments[] = array_merge($v, ['assignment_id' => $volunteer->id]);
+                    $newAssignments[] = array_merge($v, ['assignment_id' => $volunteer->id, 'scheduled_by_name' => $volunteer->scheduled_by_name]);
                 }
             }
         }
@@ -838,6 +840,10 @@ class EventController extends Controller
                     && $row->role_name === $assignment['role_name']);
                 $volunteer = $previous ?? $event->volunteers()->make(Arr::only($assignment, ['member_id', 'role_category', 'role_name']));
 
+                if ($managedRoles !== null && $previous && blank($volunteer->scheduled_by_name)) {
+                    $volunteer->recordScheduler(auth()->user());
+                }
+
                 if ($managedRoles !== null && array_key_exists('replaces_id', $assignment)) {
                     $volunteer->replaces_id = $parentId;
                 }
@@ -858,7 +864,7 @@ class EventController extends Controller
                 if ($previous) {
                     $remaining->forget($previous->id);
                 } else {
-                    $created[] = [...$assignment, 'assignment_id' => $volunteer->id];
+                    $created[] = [...$assignment, 'assignment_id' => $volunteer->id, 'scheduled_by_name' => $volunteer->scheduled_by_name];
                 }
             }
 
@@ -886,6 +892,7 @@ class EventController extends Controller
                     $event,
                     $roles !== '' ? $roles : 'Volunteer',
                     (int) $memberAssignments->first()['assignment_id'],
+                    $memberAssignments->first()['scheduled_by_name'],
                 );
 
                 try {

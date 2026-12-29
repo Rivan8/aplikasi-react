@@ -13,6 +13,7 @@ import {
     X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import ScheduledBy from '@/components/scheduled-by';
 import { toast } from 'sonner';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
@@ -75,6 +76,7 @@ interface Member {
 type ResponseStatus = 'pending' | 'accepted' | 'declined';
 
 interface Volunteer {
+    scheduled_by_name?: string | null;
     id: number;
     member_id: string | number;
     role_category: string;
@@ -1593,9 +1595,10 @@ export default function EventScheduling({
                                                                         }
                                                                         className="mt-2 flex items-center gap-2 border-b pb-2"
                                                                     >
-                                                                        <Avatar className="size-9 opacity-70 grayscale">
+                                                                        <Avatar className="size-9 ring-2 ring-red-600 dark:ring-red-400">
                                                                             {member?.foto_url && (
                                                                                 <AvatarImage
+                                                                                    className="opacity-70 grayscale"
                                                                                     src={
                                                                                         member.foto_url
                                                                                     }
@@ -1616,6 +1619,7 @@ export default function EventScheduling({
                                                                                     name
                                                                                 }
                                                                             </p>
+                                                                            <ScheduledBy name={person.scheduled_by_name} />
                                                                             {person.response_reason && (
                                                                                 <p className="text-xs break-words text-muted-foreground">
                                                                                     {
@@ -1624,7 +1628,7 @@ export default function EventScheduling({
                                                                                 </p>
                                                                             )}
                                                                         </div>
-                                                                        <Badge variant="secondary">
+                                                                        <Badge variant="destructive">
                                                                             Ditolak
                                                                         </Badge>
                                                                     </div>
@@ -1682,6 +1686,13 @@ export default function EventScheduling({
                                                                             assignedLabel
                                                                         }
                                                                     </p>
+                                                                    {volunteerAssignment?.scheduled_by_name ? (
+                                                                        <ScheduledBy name={volunteerAssignment.scheduled_by_name} />
+                                                                    ) : !canScheduleDepartment && (
+                                                                        <p className="text-xs text-muted-foreground">
+                                                                            Nama penjadwal belum tercatat.
+                                                                        </p>
+                                                                    )}
                                                                     {assignedSub && (
                                                                         <p className="truncate text-[11px] text-muted-foreground">
                                                                             {

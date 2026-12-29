@@ -23,6 +23,9 @@
                         <td class="email-stack" width="50%" valign="top" style="width:50%; padding:0 10px 14px 0;">
                             <p style="margin:0; font-size:11px; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; color:#A8A29E;">Peran</p>
                             <p style="margin:4px 0 0; font-size:15px; line-height:1.5; font-weight:600; color:#292524;">{{ $roleName }}</p>
+                            @if(!empty($schedulerName))
+                                <p style="margin:4px 0 0; font-size:13px; color:#57534E;">Dijadwalkan oleh {{ $schedulerName }}</p>
+                            @endif
                         </td>
                         <td class="email-stack" width="50%" valign="top" style="width:50%; padding:0 0 14px 10px;">
                             <p style="margin:0; font-size:11px; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; color:#A8A29E;">Tanggal</p>

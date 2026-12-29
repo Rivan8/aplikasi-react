@@ -143,7 +143,7 @@ Check-in duplikat harus mengembalikan `409` dengan kode `already_checked_in`. Ch
 
 Target endpoint native:
 
-- `GET /api/mobile/v1/me/schedules` - **READY**. Mengembalikan daftar jadwal pelayanan user dan `assignment_id` untuk sinkronisasi aksi UI.
+- `GET /api/mobile/v1/me/schedules` - **READY**. Mengembalikan daftar jadwal pelayanan user beserta `assignment_id` dan `scheduled_by_name` (nama penjadwal saat penugasan dibuat, nullable untuk jadwal lama).
 - `POST /api/mobile/v1/me/schedules/{eventVolunteer}/accept` - **READY**. Mengubah status jadwal menjadi `accepted` untuk user yang memiliki assignment tersebut.
 - `POST /api/mobile/v1/me/schedules/{eventVolunteer}/decline` - **READY**. Wajib mengirim alasan sebelum status diubah menjadi `declined`; backend menyimpan `response_reason`.
 

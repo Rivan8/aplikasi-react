@@ -34,6 +34,7 @@ import {
 } from 'lucide-react';
 import { QRCodeSVG as QRCodeComponent } from 'qrcode.react';
 import { useEffect, useMemo, useState } from 'react';
+import ScheduledBy from '@/components/scheduled-by';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -79,6 +80,7 @@ interface VolunteerMember {
 }
 
 interface Volunteer {
+    scheduled_by_name?: string | null;
     id?: number;
     member_id: string | number;
     role_name: string;
@@ -628,12 +630,12 @@ roles,
         }));
     }, [data.category, categories, can_manage_events, authorized_department_ids]);
 
-    const getVolunteerValue = (category: string, roleName: string, roleId: number) => {
+    const getVolunteer = (category: string, roleName: string, roleId: number) => {
         const v = data.volunteers.find(
             (v) => (v.role_id === roleId) || (v.role_category === category && v.role_name === roleName && !v.role_id),
         );
 
-        return v ? v.member_id : null;
+        return v;
     };
 
     const setVolunteerValue = (
@@ -1070,6 +1072,7 @@ formData.append('_method', 'PUT');
                 return {
                     member_id: v.member_id,
                     role_category: v.role_category,
+                    scheduled_by_name: v.scheduled_by_name,
                     role_name: v.role_name,
                     role_id: matchingRole ? matchingRole.id : undefined,
                 };
@@ -2988,15 +2991,16 @@ return;
                                                             <div key={role.id} className="flex flex-col gap-2 p-3 rounded-2xl bg-background border border-border/30 group/role hover:border-primary/20 transition-all">
                                                                 <div className="flex items-center justify-between px-1">
                                                                     <span className="text-[10px] font-bold text-muted-foreground/70 uppercase tracking-tighter">{role.role_name}</span>
-                                                                    {getVolunteerValue(group.category, role.role_name, role.id) && (
+                                                                    {getVolunteer(group.category, role.role_name, role.id) && (
                                                                         <CheckCircle2 className="h-3 w-3 text-orange-500" />
                                                                     )}
                                                                 </div>
                                                                 <SearchableSelect
-                                                                    value={getVolunteerValue(group.category, role.role_name, role.id)}
+                                                                    value={getVolunteer(group.category, role.role_name, role.id)?.member_id ?? null}
                                                                     onSelect={(val) => setVolunteerValue(group.category, role.role_name, val, role.id)}
                                                                     external_members={external_members}
                                                                 />
+                                                                <ScheduledBy name={getVolunteer(group.category, role.role_name, role.id)?.scheduled_by_name} />
                                                             </div>
                                                         ))}
                                                     </div>
@@ -3308,6 +3312,7 @@ return;
                                                                 <p className="truncate text-[11px] font-medium text-muted-foreground">
                                                                     {v.role_category} - {v.role_name}
                                                                 </p>
+                                                                <ScheduledBy name={v.scheduled_by_name} />
                                                             </div>
                                                             <Badge
                                                                 variant="outline"

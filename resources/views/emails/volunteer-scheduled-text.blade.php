@@ -4,6 +4,9 @@ Anda mendapat jadwal pelayanan baru. Berikut detailnya:
 
 Event   : {{ $eventTitle }}
 Peran   : {{ $roleName }}
+@if(!empty($schedulerName))
+Dijadwalkan oleh {{ $schedulerName }}
+@endif
 Tanggal : {{ $eventDate }}
 Waktu   : {{ $eventTime }}
 Lokasi  : {{ $eventLocation }}
