@@ -3,6 +3,8 @@ import type { LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
 
+import { articleBodyClass } from '@/lib/article-body';
+
 interface ArticleRichTextEditorProps {
     value: string;
     onChange: (value: string) => void;
@@ -38,19 +40,12 @@ const tools: EditorTool[] = [
 export function ArticleRichTextEditor({ value, onChange }: ArticleRichTextEditorProps) {
     const editorRef = useRef<HTMLDivElement>(null);
     const [sourceMode, setSourceMode] = useState(false);
-    const [sourceValue, setSourceValue] = useState(value);
 
     useEffect(() => {
         if (editorRef.current && editorRef.current.innerHTML !== value) {
             editorRef.current.innerHTML = value;
         }
-    }, [value]);
-
-    useEffect(() => {
-        if (!sourceMode && editorRef.current && editorRef.current.innerHTML !== sourceValue) {
-            editorRef.current.innerHTML = sourceValue;
-        }
-    }, [sourceMode, sourceValue]);
+    }, [value, sourceMode]);
 
     const runCommand = (command: string, commandValue?: string) => {
         editorRef.current?.focus();
@@ -61,10 +56,6 @@ export function ArticleRichTextEditor({ value, onChange }: ArticleRichTextEditor
     const preserveSelection = (event: MouseEvent<HTMLButtonElement>) => event.preventDefault();
 
     const toggleSourceMode = () => {
-        if (!sourceMode) {
-            setSourceValue(editorRef.current?.innerHTML ?? value);
-        }
-
         setSourceMode((current) => !current);
     };
 
@@ -99,10 +90,9 @@ export function ArticleRichTextEditor({ value, onChange }: ArticleRichTextEditor
                     <Code2 className="h-4 w-4" />
                 </button>
             </div>
-            {sourceMode ? <textarea aria-label="Sumber HTML artikel" value={sourceValue} onChange={(event) => {
-                setSourceValue(event.target.value);
+            {sourceMode ? <textarea aria-label="Sumber HTML artikel" value={value} onChange={(event) => {
                 onChange(event.target.value);
-            }} className="min-h-[620px] w-full resize-y bg-slate-950 p-5 font-mono text-sm leading-7 text-emerald-300 outline-none" spellCheck={false} /> : <div ref={editorRef} contentEditable suppressContentEditableWarning role="textbox" aria-multiline="true" aria-label="Isi artikel" onInput={(event) => onChange(event.currentTarget.innerHTML)} className="min-h-[620px] px-5 py-4 text-[15px] leading-8 outline-none empty:before:text-muted-foreground empty:before:content-['Tulis_isi_artikel_di_sini...'] [&_blockquote]:my-5 [&_blockquote]:border-l-4 [&_blockquote]:border-primary [&_blockquote]:pl-5 [&_h1]:my-5 [&_h1]:text-4xl [&_h1]:font-black [&_h2]:my-4 [&_h2]:text-3xl [&_h2]:font-bold [&_h3]:my-3 [&_h3]:text-2xl [&_h3]:font-bold [&_ol]:list-decimal [&_ol]:pl-7 [&_p]:my-3 [&_ul]:list-disc [&_ul]:pl-7" />}
+            }} className="min-h-[620px] w-full resize-y bg-slate-950 p-5 font-mono text-sm leading-7 text-emerald-300 outline-none" spellCheck={false} /> : <div ref={editorRef} contentEditable suppressContentEditableWarning role="textbox" aria-multiline="true" aria-label="Isi artikel" onInput={(event) => onChange(event.currentTarget.innerHTML)} className={`min-h-[620px] px-5 py-4 outline-none empty:before:text-muted-foreground empty:before:content-['Tulis_isi_artikel_di_sini...'] ${articleBodyClass}`} />}
         </div>
     );
 }

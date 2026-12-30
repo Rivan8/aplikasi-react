@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Article;
+use App\Support\ArticleHtml;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
@@ -86,7 +87,7 @@ class ArticleController extends Controller
         $data = [
             'title' => $validated['title'],
             'excerpt' => $validated['excerpt'] ?? null,
-            'content' => $this->sanitizeContent($validated['content']),
+            'content' => ArticleHtml::clean($validated['content']),
             'is_published' => $request->boolean('is_published', true),
         ];
 
@@ -105,13 +106,5 @@ class ArticleController extends Controller
     private function storagePath(string $imagePath): string
     {
         return str_replace('/article-images/', '', $imagePath);
-    }
-
-    private function sanitizeContent(string $content): string
-    {
-        $allowedTags = '<p><h2><h3><blockquote><strong><b><em><i><u><s><ul><ol><li><font><br>';
-        $content = strip_tags($content, $allowedTags);
-
-        return preg_replace('/\s+on[a-z]+\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)/i', '', $content) ?? '';
     }
 }
