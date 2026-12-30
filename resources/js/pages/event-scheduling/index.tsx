@@ -13,8 +13,8 @@ import {
     X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import ScheduledBy from '@/components/scheduled-by';
 import { toast } from 'sonner';
+import ScheduledBy from '@/components/scheduled-by';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -186,12 +186,14 @@ export default function EventScheduling({
     categories = [],
     external_members = [],
     can_manage_events = false,
+    can_select_copy_departments = false,
     authorized_department_ids = [],
 }: {
     events: Event[];
     categories: Category[];
     external_members: Member[];
     can_manage_events: boolean;
+    can_select_copy_departments: boolean;
     authorized_department_ids: number[];
 }) {
     const [selectedEventId, setSelectedEventId] = useState<number | null>(null);
@@ -225,6 +227,12 @@ export default function EventScheduling({
         null,
     );
     const [copyDialogOpen, setCopyDialogOpen] = useState(false);
+    const [copyDepartment, setCopyDepartment] = useState<Department | null>(
+        null,
+    );
+    const [excludedCopyDepartments, setExcludedCopyDepartments] = useState<
+        number[]
+    >([]);
     const [copySearch, setCopySearch] = useState('');
     const [copyOverwrite, setCopyOverwrite] = useState(false);
     const dragSourceRef = useRef<{
@@ -422,19 +430,39 @@ export default function EventScheduling({
         (role) =>
             can_manage_events || authorizedDepartments.has(role.department.id),
     ).length;
-    const copyableRoleIds = useMemo(
+    const showDepartmentChoices =
+        can_select_copy_departments && !copyDepartment;
+    const copyRoles = useMemo(
         () =>
-            new Set(
-                eventRoles
-                    .filter(
-                        (role) =>
-                            can_manage_events ||
-                            authorizedDepartments.has(role.department.id),
-                    )
-                    .map((role) => role.id),
+            eventRoles.filter(
+                (role) =>
+                    (!copyDepartment ||
+                        role.department.id === copyDepartment.id) &&
+                    (!showDepartmentChoices ||
+                        !excludedCopyDepartments.includes(
+                            role.department.id,
+                        )) &&
+                    (can_manage_events ||
+                        authorizedDepartments.has(role.department.id)),
             ),
-        [eventRoles, can_manage_events, authorizedDepartments],
+        [
+            eventRoles,
+            copyDepartment,
+            can_manage_events,
+            authorizedDepartments,
+            showDepartmentChoices,
+            excludedCopyDepartments,
+        ],
     );
+
+    const openCopyDialog = (department: Department | null) => {
+        setCopyDepartment(department);
+        setExcludedCopyDepartments([]);
+        setCopySearch('');
+        setCopyOverwrite(false);
+        setCopyDialogOpen(true);
+    };
+
     const copySources = useMemo(() => {
         if (!selectedEvent) {
             return [];
@@ -455,9 +483,8 @@ export default function EventScheduling({
             .map((event) => ({
                 event,
                 matchedCount: Object.keys(
-                    matchVolunteersToRoles(event, eventRoles).assignments,
-                ).filter((roleId) => copyableRoleIds.has(Number(roleId)))
-                    .length,
+                    matchVolunteersToRoles(event, copyRoles).assignments,
+                ).length,
             }))
             .filter((source) => source.matchedCount > 0)
             .sort((first, second) => {
@@ -473,7 +500,7 @@ export default function EventScheduling({
                     first.event.date ?? '',
                 );
             });
-    }, [copySearch, copyableRoleIds, eventRoles, events, selectedEvent]);
+    }, [copySearch, copyRoles, events, selectedEvent]);
 
     const selectEvent = (eventId: string) => {
         const event = events.find((item) => item.id === Number(eventId));
@@ -636,7 +663,7 @@ export default function EventScheduling({
     };
 
     const copyScheduleFromEvent = (source: Event) => {
-        const matched = matchVolunteersToRoles(source, eventRoles);
+        const matched = matchVolunteersToRoles(source, copyRoles);
         const nextAssignments = { ...assignments };
         const scheduledMembers = new Set(
             Object.values(nextAssignments).filter(Boolean),
@@ -645,10 +672,15 @@ export default function EventScheduling({
         let copied = 0;
         let skipped = 0;
 
-        eventRoles.forEach((role) => {
+        copyRoles.forEach((role) => {
             const memberId = matched.assignments[role.id];
 
-            if (!memberId || !copyableRoleIds.has(role.id)) {
+            if (
+                !memberId ||
+                savedSchedule?.history[role.id]?.some(
+                    (volunteer) => String(volunteer.member_id) === memberId,
+                )
+            ) {
                 return;
             }
 
@@ -1070,15 +1102,8 @@ export default function EventScheduling({
                                     type="button"
                                     variant="outline"
                                     className="h-11 gap-2"
-                                    disabled={
-                                        eventRoles.length === 0 ||
-                                        copyableRoleIds.size === 0
-                                    }
-                                    onClick={() => {
-                                        setCopyDialogOpen(true);
-                                        setCopySearch('');
-                                        setCopyOverwrite(false);
-                                    }}
+                                    disabled={allowedRolesCount === 0}
+                                    onClick={() => openCopyDialog(null)}
                                 >
                                     <Copy className="size-4" />
                                     Salin dari Event Lain
@@ -1201,6 +1226,23 @@ export default function EventScheduling({
                                                 </Badge>
                                             </div>
                                         </div>
+                                        {canScheduleDepartment && (
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                size="sm"
+                                                className="mb-3"
+                                                aria-label={`Salin jadwal ${group.department.name} dari event lain`}
+                                                onClick={() =>
+                                                    openCopyDialog(
+                                                        group.department,
+                                                    )
+                                                }
+                                            >
+                                                <Copy className="size-4" />
+                                                Salin dari Event Lain
+                                            </Button>
+                                        )}
                                         <div className="flex-1 space-y-3">
                                             {group.roles.map((role) => {
                                                 const declines =
@@ -1619,7 +1661,11 @@ export default function EventScheduling({
                                                                                     name
                                                                                 }
                                                                             </p>
-                                                                            <ScheduledBy name={person.scheduled_by_name} />
+                                                                            <ScheduledBy
+                                                                                name={
+                                                                                    person.scheduled_by_name
+                                                                                }
+                                                                            />
                                                                             {person.response_reason && (
                                                                                 <p className="text-xs break-words text-muted-foreground">
                                                                                     {
@@ -1687,11 +1733,20 @@ export default function EventScheduling({
                                                                         }
                                                                     </p>
                                                                     {volunteerAssignment?.scheduled_by_name ? (
-                                                                        <ScheduledBy name={volunteerAssignment.scheduled_by_name} />
-                                                                    ) : !canScheduleDepartment && (
-                                                                        <p className="text-xs text-muted-foreground">
-                                                                            Nama penjadwal belum tercatat.
-                                                                        </p>
+                                                                        <ScheduledBy
+                                                                            name={
+                                                                                volunteerAssignment.scheduled_by_name
+                                                                            }
+                                                                        />
+                                                                    ) : (
+                                                                        !canScheduleDepartment && (
+                                                                            <p className="text-xs text-muted-foreground">
+                                                                                Nama
+                                                                                penjadwal
+                                                                                belum
+                                                                                tercatat.
+                                                                            </p>
+                                                                        )
                                                                     )}
                                                                     {assignedSub && (
                                                                         <p className="truncate text-[11px] text-muted-foreground">
@@ -1986,7 +2041,9 @@ export default function EventScheduling({
                         <DialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-[28px] p-0 [overflow-wrap:anywhere]">
                             <DialogHeader className="border-b border-border/40 bg-gradient-to-br from-primary/10 via-background to-background p-6">
                                 <DialogTitle className="text-xl font-black tracking-tight">
-                                    Salin Jadwal dari Event Lain
+                                    {copyDepartment
+                                        ? `Salin Jadwal ${copyDepartment.name}`
+                                        : 'Salin Jadwal dari Event Lain'}
                                 </DialogTitle>
                                 <DialogDescription className="text-xs font-medium text-muted-foreground">
                                     Pilih event sumber. Anggota yang sudah
@@ -2013,6 +2070,55 @@ export default function EventScheduling({
                                     />
                                 </div>
 
+                                {showDepartmentChoices && (
+                                    <fieldset className="space-y-2">
+                                        <legend className="text-sm font-semibold">
+                                            Departemen yang disalin
+                                        </legend>
+                                        <div className="flex flex-wrap gap-3">
+                                            {orderedDepartmentGroups.map(
+                                                ({ department }) => (
+                                                    <Label
+                                                        key={department.id}
+                                                        className="flex cursor-pointer items-center gap-2"
+                                                    >
+                                                        <Checkbox
+                                                            checked={
+                                                                !excludedCopyDepartments.includes(
+                                                                    department.id,
+                                                                )
+                                                            }
+                                                            onCheckedChange={(
+                                                                checked,
+                                                            ) =>
+                                                                setExcludedCopyDepartments(
+                                                                    (
+                                                                        current,
+                                                                    ) =>
+                                                                        checked ===
+                                                                        true
+                                                                            ? current.filter(
+                                                                                  (
+                                                                                      id,
+                                                                                  ) =>
+                                                                                      id !==
+                                                                                      department.id,
+                                                                              )
+                                                                            : [
+                                                                                  ...current,
+                                                                                  department.id,
+                                                                              ],
+                                                                )
+                                                            }
+                                                        />
+                                                        {department.name}
+                                                    </Label>
+                                                ),
+                                            )}
+                                        </div>
+                                    </fieldset>
+                                )}
+
                                 <div className="flex items-start gap-3 rounded-xl border bg-muted/20 p-3">
                                     <Checkbox
                                         id="copy-overwrite"
@@ -2037,7 +2143,13 @@ export default function EventScheduling({
                                 </div>
 
                                 <div className="max-h-[45vh] space-y-2 overflow-y-auto pr-1">
-                                    {copySources.length === 0 ? (
+                                    {showDepartmentChoices &&
+                                    copyRoles.length === 0 ? (
+                                        <p className="text-sm text-muted-foreground">
+                                            Centang minimal satu departemen
+                                            untuk memilih event sumber.
+                                        </p>
+                                    ) : copySources.length === 0 ? (
                                         <div className="rounded-2xl border border-dashed border-border/60 p-8 text-center">
                                             <p className="text-sm font-bold text-foreground">
                                                 Tidak ada jadwal untuk disalin
@@ -2096,7 +2208,7 @@ export default function EventScheduling({
                                                     className="shrink-0 rounded-xl font-bold"
                                                 >
                                                     <Copy className="mr-1.5 h-3.5 w-3.5" />
-                                                    Salin
+                                                    Tempel
                                                 </Button>
                                             </div>
                                         ))

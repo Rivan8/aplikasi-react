@@ -374,6 +374,7 @@ class EventController extends Controller
                 'email' => $member['email'] ?? null,
                 'foto_url' => $member['foto_url'] ?? null,
             ])->values(),
+            'can_select_copy_departments' => $user->isSuperAdmin(),
             'can_manage_events' => $user->isAdmin(),
             'authorized_department_ids' => $departmentIds,
             'breadcrumbs' => [
